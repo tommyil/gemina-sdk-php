@@ -8,7 +8,7 @@
  *
  * Opt-in, paid scenarios each UPLOAD a document and spend credits, so they
  * must never run against production by accident. Enable them explicitly
- * against a staging key that has credits (tools/smoke.py lists the flags):
+ * against a staging key that has credits (set a flag to 1; tools/smoke.py lists them):
  * GEMINA_SMOKE_TWO_TYPES, GEMINA_SMOKE_URL_UPLOAD.
  */
 
@@ -136,8 +136,7 @@ try {
     );
 
     foreach (SCENARIOS as [$flag, $name, $scenario]) {
-        $value = getenv($flag);
-        if ($value !== false && $value !== '') {
+        if (getenv($flag) === '1') {
             $scenario($client);
             printf("scenario %s: OK\n", $name);
         }
