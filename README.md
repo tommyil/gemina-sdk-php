@@ -35,17 +35,25 @@ use Gemina\Sdk\GeminaClient;
 
 $client = new GeminaClient(getenv('GEMINA_API_KEY'));
 
-$result = $client->processDocument('invoice.png', ['invoice_headers']);
+$result = $client->processDocument('invoice.png', ['invoice_headers', 'invoice_line_items']);
 
-echo 'Status: ', $result->getStatus(), PHP_EOL;
+echo 'Status:   ', $result->getStatus(), PHP_EOL;
 
-$extraction = $result->getData()->getExtractions()[0];
-$values = $extraction->getValues();
+// One extraction per requested type, in no fixed order: pick it by type.
+// getValues() is null when that type failed (a partial result), and a field
+// is null when the invoice doesn't show it; `??` covers all three.
+$headers = null;
+foreach ($result->getData()?->getExtractions() ?? [] as $extraction) {
+    if ($extraction->getMeta()->getExtractionType() === 'invoice_headers') {
+        $headers = $extraction->getValues();
+        break;
+    }
+}
 
 // Each field is an object with ->value (plus ->coordinates and ->confidence when available)
-echo 'Supplier: ', $values['vendorName']->value ?? 'n/a', PHP_EOL;
-echo 'Total:    ', $values['totalAmount']->value ?? 'n/a', PHP_EOL;
-echo 'Date:     ', $values['invoiceDate']->value ?? 'n/a', PHP_EOL;
+echo 'Supplier: ', $headers['vendorName']->value ?? 'n/a', PHP_EOL;
+echo 'Total:    ', $headers['totalAmount']->value ?? 'n/a', PHP_EOL;
+echo 'Date:     ', $headers['invoiceDate']->value ?? 'n/a', PHP_EOL;
 ```
 
 Documents reachable by URL work the same way — wrap the URL in `UrlSource`:
@@ -54,7 +62,7 @@ Documents reachable by URL work the same way — wrap the URL in `UrlSource`:
 use Gemina\Sdk\UrlSource;
 
 $result = $client->processDocument(
-    new UrlSource('https://example.com/invoices/2026-06.pdf'),
+    new UrlSource('https://api.gemina.co/api/v1/users/tutorial-samples/invoice/2/sample-invoice-1.png'),
     ['invoice_headers'],
 );
 ```
@@ -64,7 +72,7 @@ $result = $client->processDocument(
 `processDocument()` returns a `DocumentProcessingResultOutDTO`:
 
 - `getStatus()` — `success` | `partial` | `empty` (`failed` throws `GeminaProcessingException` instead; `partial` and `empty` still carry usable data and meta).
-- `getData()->getExtractions()` — one entry per requested extraction type. Each has `getMeta()->getExtractionType()` and `getValues()`, a map of field name to an object with `value`, `coordinates`, and `confidence`.
+- `getData()->getExtractions()` — one entry per requested extraction type, in no fixed order, so select by `getMeta()->getExtractionType()`, never by index. Each has `getValues()`, a map of field name to an object with `value`, `coordinates`, and `confidence` (null when that extraction failed).
 - `getMeta()->getDocumentId()` / `getMeta()->getCorrelationId()` — the stored document's ID and the async request's correlation ID.
 
 Extraction types:

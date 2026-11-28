@@ -23,10 +23,13 @@ use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\RequestInterface;
 
 final class GeminaClientTest extends TestCase
 {
     private const CORRELATION_ID = 'corr-123';
+
+    private const SAMPLE_URL = 'https://api.gemina.co/api/v1/users/tutorial-samples/invoice/2/sample-invoice-1.png';
 
     /** @var list<float> */
     private array $sleeps = [];
@@ -116,17 +119,78 @@ final class GeminaClientTest extends TestCase
         self::assertSame('test-api-key', $request->getHeaderLine('X-API-Key'));
         self::assertSame('gemina-sdk-php/' . SdkVersion::VERSION, $request->getHeaderLine('User-Agent'));
 
-        // Repeated bare "extraction_types" parts — NOT bracket notation
-        // (the generated FormDataProcessor would emit extraction_types[0],
-        // which the API rejects; this guards the hand-rolled submit).
-        $body = (string) $request->getBody();
-        self::assertSame(2, substr_count($body, 'name="extraction_types"'));
-        self::assertStringNotContainsString('extraction_types[', $body);
-        self::assertStringContainsString('invoice_headers', $body);
-        self::assertStringContainsString('invoice_line_items', $body);
-        self::assertStringContainsString('name="external_id"', $body);
-        self::assertMatchesRegularExpression('/name="file"; filename="[^"]+\.png"/', $body);
-        self::assertStringContainsString('fake-image-bytes', $body);
+        // The multipart body itself is pinned by
+        // testGuardFileSubmitSendsEachValueAsItsOwnPlainPart.
+        self::assertSame(
+            ['invoice_headers', 'invoice_line_items'],
+            $this->partValues($this->multipartParts($request), 'extraction_types'),
+        );
+    }
+
+    // ------------------------------------------------------------------
+    // Wire shape of the hand-rolled multipart submit
+    // ------------------------------------------------------------------
+
+    /**
+     * Guard (passes before and after the 0.17.2 multipart fix): the helper
+     * builds this body itself, so it already sends what FastAPI's
+     * List[...] = Form(...) needs. Pins it so a change can't regress to the
+     * joined list (TypeScript, Python), the JSON-quoted scalars (Java) or the
+     * generated FormDataProcessor's "extraction_types[0]" bracket names.
+     */
+    public function testGuardFileSubmitSendsEachValueAsItsOwnPlainPart(): void
+    {
+        $client = $this->client($this->mockDocuments(), submitResponses: [
+            new Response(200, ['Content-Type' => 'application/json'], $this->resultJson('success')),
+        ]);
+
+        $client->processDocument(
+            $this->tempInvoicePath(),
+            // Not alphabetical, so a sorted or reversed list can't pass.
+            ['invoice_line_items', 'invoice_headers'],
+            [
+                'externalId' => 'wire-two-types',
+                'modelType' => 'velox',
+                'templateId' => '6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b',
+                'thinking' => true,
+                'correction' => false,
+            ],
+        );
+
+        self::assertCount(1, $this->httpHistory);
+        $parts = $this->multipartParts($this->httpHistory[0]['request']);
+
+        // Two bare extraction_types parts, one value each, in request order.
+        self::assertSame(['invoice_line_items', 'invoice_headers'], $this->partValues($parts, 'extraction_types'));
+
+        // Scalars as plain text, booleans lowercase, the explicit false included.
+        self::assertSame(['velox'], $this->partValues($parts, 'model_type'));
+        self::assertSame(['6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b'], $this->partValues($parts, 'template_id'));
+        self::assertSame(['true'], $this->partValues($parts, 'thinking'));
+        self::assertSame(['false'], $this->partValues($parts, 'correction'));
+        self::assertSame(['wire-two-types'], $this->partValues($parts, 'external_id'));
+        foreach ($parts as $part) {
+            if ($part['name'] !== 'file') {
+                self::assertNull($part['filename'], $part['name'] . ' was sent as a file');
+                self::assertNull($part['contentType'], $part['name'] . ' was sent as ' . $part['contentType']);
+            }
+        }
+
+        // Options left out (evaluation, include_coordinates, end_user_id) are
+        // not sent at all, and nothing goes out in bracket notation.
+        $names = array_values(array_unique(array_column($parts, 'name')));
+        sort($names);
+        self::assertSame(
+            ['correction', 'external_id', 'extraction_types', 'file', 'model_type', 'template_id', 'thinking'],
+            $names,
+        );
+
+        // The file part is unchanged by the extra fields.
+        $files = array_values(array_filter($parts, static fn (array $part): bool => $part['name'] === 'file'));
+        self::assertCount(1, $files);
+        self::assertSame(basename($this->tempInvoicePath()), $files[0]['filename']);
+        self::assertSame('image/png', $files[0]['contentType']);
+        self::assertSame('fake-image-bytes', $files[0]['value']);
     }
 
     public function testTerminalFileSubmitResponseSkipsPolling(): void
@@ -451,6 +515,41 @@ final class GeminaClientTest extends TestCase
         self::assertSame([], $this->httpHistory);
     }
 
+    /**
+     * Guard: the URL body has always used the spec's camelCase "externalId";
+     * the backend reader that only read "external_id" was the bug, fixed
+     * server-side. Runs the real generated DocumentApi so the serialized JSON
+     * on the wire is what's checked, not the DTO.
+     */
+    public function testGuardUrlSubmitSerializesCallersExternalIdAsCamelCase(): void
+    {
+        $client = $this->client(null, submitResponses: [
+            new Response(200, ['Content-Type' => 'application/json'], $this->resultJson('success')),
+        ]);
+
+        $client->processDocument(new UrlSource(self::SAMPLE_URL), ['invoice_headers'], ['externalId' => 'wire-url-42']);
+
+        $body = $this->urlSubmitBody();
+        self::assertSame('wire-url-42', $body['externalId'] ?? null);
+        self::assertArrayNotHasKey('external_id', $body);
+        self::assertSame(self::SAMPLE_URL, $body['url']);
+        self::assertSame(['invoice_headers'], $body['extractionTypes']);
+    }
+
+    /** Guard: with no externalId the SDK generates one, sent under the same camelCase key. */
+    public function testGuardUrlSubmitSerializesGeneratedExternalIdWhenOmitted(): void
+    {
+        $client = $this->client(null, submitResponses: [
+            new Response(200, ['Content-Type' => 'application/json'], $this->resultJson('success')),
+        ]);
+
+        $client->processDocument(new UrlSource(self::SAMPLE_URL), ['invoice_headers']);
+
+        $body = $this->urlSubmitBody();
+        self::assertMatchesRegularExpression('/^php-sdk-[0-9a-f]{16}$/', $body['externalId'] ?? '');
+        self::assertArrayNotHasKey('external_id', $body);
+    }
+
     // ------------------------------------------------------------------
     // Malformed responses / bad input
     // ------------------------------------------------------------------
@@ -495,11 +594,14 @@ final class GeminaClientTest extends TestCase
     }
 
     /**
+     * @param DocumentApi|null $documents a mocked generated API, or null to run
+     *        the real generated DocumentApi over the same mocked HTTP stack
      * @param list<Response> $submitResponses queued HTTP responses for the
-     *        hand-rolled multipart submit (file sources only)
+     *        hand-rolled multipart submit (and, with $documents null, for the
+     *        generated API's requests too)
      */
     private function client(
-        DocumentApi $documents,
+        ?DocumentApi $documents,
         float $randomValue = 0.5,
         array $submitResponses = [],
     ): GeminaClient {
@@ -511,7 +613,7 @@ final class GeminaClientTest extends TestCase
 
         return new GeminaClient('test-api-key', 'https://api.example.invalid', [
             'httpClient' => new Client(['handler' => $handlerStack]),
-            'apis' => ['documents' => $documents],
+            'apis' => $documents !== null ? ['documents' => $documents] : [],
             'sleeper' => function (float $seconds): void {
                 $this->sleeps[] = $seconds;
             },
@@ -535,6 +637,75 @@ final class GeminaClientTest extends TestCase
             'status' => $status,
             'meta' => ['correlationId' => $correlationId],
         ], JSON_THROW_ON_ERROR);
+    }
+
+    /**
+     * Splits a multipart/form-data request into its parts by the boundary it
+     * declared, keeping each part's name, filename, Content-Type and value
+     * exactly as sent.
+     *
+     * @return list<array{name: string, filename: ?string, contentType: ?string, value: string}>
+     */
+    private function multipartParts(RequestInterface $request): array
+    {
+        self::assertSame(1, preg_match('/^multipart\/form-data; boundary=(\S+)$/', $request->getHeaderLine('Content-Type'), $m));
+        $sections = explode('--' . $m[1], (string) $request->getBody());
+        self::assertGreaterThan(2, count($sections));
+        self::assertSame("--\r\n", array_pop($sections), 'multipart body is not closed by its boundary');
+        self::assertSame('', array_shift($sections), 'unexpected multipart preamble');
+
+        $parts = [];
+        foreach ($sections as $section) {
+            self::assertStringStartsWith("\r\n", $section);
+            self::assertStringEndsWith("\r\n", $section);
+            [$head, $value] = explode("\r\n\r\n", substr($section, 2, -2), 2) + [1 => null];
+            self::assertNotNull($value, "malformed multipart part:\n" . $section);
+
+            $headers = [];
+            foreach (explode("\r\n", $head) as $line) {
+                [$headerName, $headerValue] = array_map('trim', explode(':', $line, 2)) + [1 => null];
+                self::assertNotNull($headerValue, 'malformed multipart part header: ' . $line);
+                $headers[strtolower($headerName)] = $headerValue;
+            }
+            $disposition = $headers['content-disposition'] ?? '';
+            self::assertSame(1, preg_match('/^form-data; name="([^"]*)"/', $disposition, $name), 'part without a name: ' . $disposition);
+
+            $parts[] = [
+                'name' => $name[1],
+                'filename' => preg_match('/; filename="([^"]*)"/', $disposition, $filename) === 1 ? $filename[1] : null,
+                'contentType' => $headers['content-type'] ?? null,
+                'value' => $value,
+            ];
+        }
+
+        return $parts;
+    }
+
+    /**
+     * @param list<array{name: string, value: string}> $parts
+     * @return list<string> the values of every part with that name, in wire order
+     */
+    private function partValues(array $parts, string $name): array
+    {
+        return array_values(array_map(
+            static fn (array $part): string => $part['value'],
+            array_filter($parts, static fn (array $part): bool => $part['name'] === $name),
+        ));
+    }
+
+    /**
+     * The JSON body of the single request the URL submit sent.
+     *
+     * @return array<string, mixed>
+     */
+    private function urlSubmitBody(): array
+    {
+        self::assertCount(1, $this->httpHistory);
+        $request = $this->httpHistory[0]['request'];
+        self::assertSame('https://api.example.invalid/api/v1/documents/requests/web', (string) $request->getUri());
+        self::assertSame('application/json', $request->getHeaderLine('Content-Type'));
+
+        return json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR);
     }
 
     private function urlSource(): UrlSource
