@@ -36,7 +36,8 @@ use Psr\Http\Message\ResponseInterface;
  * - Exposes every generated API group via lazy accessors (documents(),
  *   retrieval(), chat(), ...) — the full generated surface, zero wrapping.
  * - Provides processDocument(): submit via the async endpoints, poll with
- *   exponential backoff until terminal, return the typed result.
+ *   exponential backoff until terminal, return the typed result; and
+ *   submitDocument(): the same submit, returning the accepted result.
  */
 class GeminaClient
 {
@@ -45,6 +46,13 @@ class GeminaClient
     private const NON_TERMINAL_STATUSES = [
         ResponseStatus::PENDING,
         ResponseStatus::IN_PROCESS,
+    ];
+
+    /** The terminal statuses submitDocument() returns; "failed" raises instead. */
+    private const SUCCESSFUL_TERMINAL_STATUSES = [
+        ResponseStatus::SUCCESS,
+        ResponseStatus::PARTIAL,
+        ResponseStatus::_EMPTY,
     ];
 
     private const DEFAULT_TIMEOUT_SECONDS = 300.0;
@@ -306,6 +314,64 @@ class GeminaClient
     }
 
     /**
+     * Submit a document once and return the accepted result without waiting,
+     * so you can save meta.correlationId before you read the result yourself
+     * (documents()->getDocumentProcessingResultByCorrelationId()). The request
+     * is exactly processDocument()'s: the same endpoints, encoding and form
+     * fields. It makes one submission and never polls.
+     *
+     * Takes processDocument()'s $options; the polling keys (timeoutSeconds,
+     * the intervals, sleeper, random) do not apply and are ignored.
+     *
+     * - "success" | "partial" | "empty": returned as is.
+     * - Any other status ("pending", "in_process", or one this SDK doesn't
+     *   know): returned when it carries meta.correlationId; without one it
+     *   throws GeminaException (malformed server response).
+     * - The API's failed envelope (status "failed" with an errors list of
+     *   objects), whatever the HTTP status: throws GeminaProcessingException
+     *   carrying the result.
+     * - Any other status outside 200-299: throws ApiException, as the
+     *   generated client builds it.
+     * - A 2xx body that is not a JSON object, says "failed" without an errors
+     *   list of objects, or can't be read as a result: throws GeminaException
+     *   (malformed).
+     *
+     * The helper's errors carry the response's getHttpStatus() and exact
+     * getResponseBody(). The file submit is processDocument()'s hand-built
+     * request; the URL submit is built by the generated
+     * createWebDocumentProcessingRequestRequest(). Both are sent on this
+     * client's Guzzle client with http_errors off, so the body is read before
+     * the result model reads it.
+     *
+     * @param string|\SplFileObject|UrlSource $source File path, open file, or
+     *        a UrlSource pointing at a downloadable document.
+     * @param string[] $extractionTypes Non-empty list of extraction types.
+     * @param array<string, mixed> $options The form fields, as for processDocument().
+     *
+     * @throws GeminaException           Malformed server response / bad input.
+     * @throws GeminaProcessingException The API's failed envelope.
+     * @throws ApiException              Any other non-2xx response, or no response.
+     */
+    public function submitDocument(
+        string|\SplFileObject|UrlSource $source,
+        array $extractionTypes,
+        array $options = [],
+    ): DocumentProcessingResultOutDTO {
+        if ($extractionTypes === []) {
+            throw new GeminaException('extractionTypes must be a non-empty list.');
+        }
+
+        $externalId = $this->externalId($options);
+        $request = $source instanceof UrlSource
+            ? $this->documents()->createWebDocumentProcessingRequestRequest(
+                $this->webUpload($source, $extractionTypes, $externalId, $options),
+            )
+            : $this->fileSubmitRequest($this->toFileObject($source), $extractionTypes, $externalId, $options);
+
+        return $this->acceptSubmission($request, $this->send($request, [RequestOptions::HTTP_ERRORS => false]));
+    }
+
+    /**
      * Add extraction types to a document Gemina already stores, then poll until
      * terminal and return the typed result — the add-on twin of
      * {@see processDocument} for a document you uploaded earlier (via
@@ -424,6 +490,9 @@ class GeminaClient
     }
 
     /**
+     * processDocument()'s submit: the URL through the generated typed call,
+     * the file through the hand-built multipart request.
+     *
      * @param string[] $extractionTypes
      * @param array<string, mixed> $options
      */
@@ -432,50 +501,73 @@ class GeminaClient
         array $extractionTypes,
         array $options,
     ): DocumentProcessingResultOutDTO {
-        $externalId = (string) ($options['externalId'] ?? ('php-sdk-' . bin2hex(random_bytes(8))));
+        $externalId = $this->externalId($options);
 
         if ($source instanceof UrlSource) {
-            $dto = new WebDocumentUploadInDTO([
-                'url' => $source->url,
-                'external_id' => $externalId,
-                'extraction_types' => $extractionTypes,
-                'correction' => $options['correction'] ?? null,
-                'end_user_id' => $options['endUserId'] ?? null,
-                'evaluation' => $options['evaluation'] ?? null,
-                'include_coordinates' => $options['includeCoordinates'] ?? null,
-                'model_type' => $options['modelType'] ?? null,
-                'template_id' => $options['templateId'] ?? null,
-                'thinking' => $options['thinking'] ?? null,
-            ]);
-
             return $this->expectResult(
-                $this->documents()->createWebDocumentProcessingRequest($dto),
+                $this->documents()->createWebDocumentProcessingRequest(
+                    $this->webUpload($source, $extractionTypes, $externalId, $options),
+                ),
             );
         }
 
-        return $this->submitFileMultipart($this->toFileObject($source), $extractionTypes, $externalId, $options);
+        return $this->submitFileMultipart(
+            $this->fileSubmitRequest($this->toFileObject($source), $extractionTypes, $externalId, $options),
+        );
+    }
+
+    /** @param array<string, mixed> $options */
+    private function externalId(array $options): string
+    {
+        return (string) ($options['externalId'] ?? ('php-sdk-' . bin2hex(random_bytes(8))));
     }
 
     /**
-     * POST /api/v1/documents/requests (multipart).
+     * The URL submit's body, shared by processDocument() and submitDocument().
+     *
+     * @param string[] $extractionTypes
+     * @param array<string, mixed> $options
+     */
+    private function webUpload(
+        UrlSource $source,
+        array $extractionTypes,
+        string $externalId,
+        array $options,
+    ): WebDocumentUploadInDTO {
+        return new WebDocumentUploadInDTO([
+            'url' => $source->url,
+            'external_id' => $externalId,
+            'extraction_types' => $extractionTypes,
+            'correction' => $options['correction'] ?? null,
+            'end_user_id' => $options['endUserId'] ?? null,
+            'evaluation' => $options['evaluation'] ?? null,
+            'include_coordinates' => $options['includeCoordinates'] ?? null,
+            'model_type' => $options['modelType'] ?? null,
+            'template_id' => $options['templateId'] ?? null,
+            'thinking' => $options['thinking'] ?? null,
+        ]);
+    }
+
+    /**
+     * POST /api/v1/documents/requests (multipart), shared by
+     * processDocument() and submitDocument().
      *
      * Hand-built instead of the generated
      * DocumentApi::createDocumentProcessingRequest(): the generated
      * FormDataProcessor flattens list form fields into bracket notation
      * ("extraction_types[0]"), which the API rejects — it expects repeated
      * "extraction_types" parts. Auth, host and user-agent still come from the
-     * shared generated Configuration, and errors are raised as the generated
-     * ApiException for consistency.
+     * shared generated Configuration.
      *
      * @param string[] $extractionTypes
      * @param array<string, mixed> $options
      */
-    private function submitFileMultipart(
+    private function fileSubmitRequest(
         \SplFileObject $file,
         array $extractionTypes,
         string $externalId,
         array $options,
-    ): DocumentProcessingResultOutDTO {
+    ): RequestInterface {
         $parts = [
             ['name' => 'external_id', 'contents' => $externalId],
         ];
@@ -519,13 +611,21 @@ class GeminaClient
             $headers['Authorization'] = 'Bearer ' . $this->configuration->getAccessToken();
         }
 
-        $request = new Request(
+        return new Request(
             'POST',
             $this->configuration->getHost() . '/api/v1/documents/requests',
             $headers,
             $body,
         );
+    }
 
+    /**
+     * processDocument()'s file submit: sends the request and raises any status
+     * outside 200-299 as the generated ApiException, for consistency with the
+     * generated calls.
+     */
+    private function submitFileMultipart(RequestInterface $request): DocumentProcessingResultOutDTO
+    {
         $response = $this->send($request);
 
         $statusCode = $response->getStatusCode();
@@ -658,6 +758,139 @@ class GeminaClient
         }
 
         return null;
+    }
+
+    /**
+     * submitDocument()'s rule for its response, read from the body as
+     * received, before the result model reads it (contract §2): the API's
+     * failed envelope throws GeminaProcessingException; any other status
+     * outside 200-299 throws ApiException, as the generated client builds it;
+     * a 2xx body that is not a JSON object, says "failed", or can't be read as
+     * a result throws the malformed-response GeminaException. Then the submit
+     * rule: the three successful terminal statuses return, and every other
+     * status needs meta.correlationId.
+     */
+    private function acceptSubmission(
+        RequestInterface $request,
+        ResponseInterface $response,
+    ): DocumentProcessingResultOutDTO {
+        $status = $response->getStatusCode();
+        $content = (string) $response->getBody();
+
+        $failure = $this->failedEnvelopeException($status, $content);
+        if ($failure !== null) {
+            throw $failure;
+        }
+
+        if ($status < 200 || $status > 299) {
+            throw new ApiException(
+                sprintf('[%d] Error connecting to the API (%s)', $status, (string) $request->getUri()),
+                $status,
+                $response->getHeaders(),
+                $content,
+            );
+        }
+
+        $body = $this->decodeObject($content);
+        if ($body === null) {
+            throw $this->malformed('the submit response body is not a JSON object', $status, $content);
+        }
+        if ($this->saysFailed($body)) {
+            throw $this->malformed('a failed submit response without an errors list of objects', $status, $content);
+        }
+
+        try {
+            $result = $this->expectResult(ObjectSerializer::deserialize($body, DocumentProcessingResultOutDTO::class));
+        } catch (\InvalidArgumentException $modelRejected) {
+            throw $this->malformed('the result model can\'t read the submit response', $status, $content, $modelRejected);
+        }
+
+        if (in_array((string) $result->getStatus(), self::SUCCESSFUL_TERMINAL_STATUSES, true)) {
+            return $result;
+        }
+        $correlationId = $result->getMeta() !== null ? $result->getMeta()->getCorrelationId() : null;
+        if ($correlationId === null || $correlationId === '') {
+            throw $this->malformed(
+                sprintf('a submit response with status "%s" has no meta.correlationId', (string) $result->getStatus()),
+                $status,
+                $content,
+            );
+        }
+
+        return $result;
+    }
+
+    /**
+     * The error for the API's failed envelope (api_exception_handlers.py): a
+     * JSON object with status "failed" and an errors list of JSON objects,
+     * sent with any HTTP status and with meta null or not. Its result is read
+     * from a copy in which a missing data is null and a missing or null meta
+     * is {}; the error keeps the body as received. A copy the result model
+     * still rejects gives the malformed-response GeminaException instead.
+     * Null for any other body.
+     */
+    private function failedEnvelopeException(int $status, string $content): ?GeminaException
+    {
+        $envelope = $this->decodeObject($content);
+        if ($envelope === null || !$this->saysFailed($envelope) || !$this->isListOfObjects($envelope->errors ?? null)) {
+            return null;
+        }
+
+        $readable = clone $envelope;
+        if (!property_exists($readable, 'data')) {
+            $readable->data = null;
+        }
+        if (!isset($readable->meta)) {
+            $readable->meta = new \stdClass();
+        }
+
+        try {
+            $result = $this->expectResult(ObjectSerializer::deserialize($readable, DocumentProcessingResultOutDTO::class));
+        } catch (\InvalidArgumentException $modelRejected) {
+            return $this->malformed('the result model can\'t read the failed submit response', $status, $content, $modelRejected);
+        }
+
+        return new GeminaProcessingException($result, null, $status, $content);
+    }
+
+    /** The body as a JSON object, or null when it is not JSON or not an object. */
+    private function decodeObject(string $content): ?\stdClass
+    {
+        try {
+            $decoded = json_decode($content, false, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return null;
+        }
+
+        return $decoded instanceof \stdClass ? $decoded : null;
+    }
+
+    private function saysFailed(\stdClass $body): bool
+    {
+        return ($body->status ?? null) === ResponseStatus::FAILED;
+    }
+
+    private function isListOfObjects(mixed $value): bool
+    {
+        if (!is_array($value) || !array_is_list($value)) {
+            return false;
+        }
+        foreach ($value as $item) {
+            if (!$item instanceof \stdClass) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function malformed(
+        string $reason,
+        int $status,
+        string $content,
+        ?\Throwable $previous = null,
+    ): GeminaException {
+        return new GeminaException('Malformed server response: ' . $reason, 0, $previous, $status, $content);
     }
 
     private function isTerminal(DocumentProcessingResultOutDTO $result): bool

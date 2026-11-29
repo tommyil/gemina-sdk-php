@@ -9,14 +9,23 @@ use Gemina\Sdk\Model\DocumentProcessingResultOutDTO;
 /**
  * Thrown when document processing reaches the terminal "failed" status.
  *
- * The full result is attached; its errors list has the details:
- * `$e->getResult()->getErrors()`.
+ * The full result is attached; its errors list has the details (each entry's
+ * error_code and description), `$e->getResult()->getErrors()`, and
+ * `$e->getResult()->getMeta()->getCorrelationId()` the request's id when the
+ * API sent one.
  */
 class GeminaProcessingException extends GeminaException
 {
+    /**
+     * @param ?int    $httpStatus   the status of the HTTP response the result was read from
+     * @param ?string $responseBody that response's body, exactly as received
+     */
     public function __construct(
         private readonly DocumentProcessingResultOutDTO $result,
         ?string $message = null,
+        ?int $httpStatus = null,
+        ?string $responseBody = null,
+        ?\Throwable $previous = null,
     ) {
         if ($message === null) {
             $message = 'Document processing failed';
@@ -32,7 +41,7 @@ class GeminaProcessingException extends GeminaException
             }
         }
 
-        parent::__construct($message);
+        parent::__construct($message, 0, $previous, $httpStatus, $responseBody);
     }
 
     public function getResult(): DocumentProcessingResultOutDTO

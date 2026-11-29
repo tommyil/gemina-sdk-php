@@ -121,6 +121,18 @@ final class MultipartWireTest extends TestCase
         $this->assertFilePart('scan.hif', 'image/heic');
     }
 
+    /** New: submitDocument sends processDocument's file part, ".hif" as image/heic. */
+    public function testHifThroughSubmitDocumentIsSentAsImageHeic(): void
+    {
+        $file = $this->dir . '/scan.hif';
+        copy($this->dir . '/blob123', $file);
+
+        $client = $this->client(200, self::TERMINAL_RESULT);
+        $client->submitDocument($file, ['invoice_headers']);
+
+        $this->assertFilePart('scan.hif', 'image/heic');
+    }
+
     /**
      * The helper's file submit and a generated upload, each given a path.
      *
