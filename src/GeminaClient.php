@@ -25,6 +25,9 @@ use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\MultipartStream;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Utils;
+use GuzzleHttp\RequestOptions;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
 
 /**
  * Hand-written facade over the generated Gemina API client.
@@ -179,6 +182,35 @@ class GeminaClient
     public function webhooks(): WebhooksApi
     {
         return $this->apis['webhooks'] ??= new WebhooksApi($this->httpClient, $this->configuration);
+    }
+
+    // ------------------------------------------------------------------
+    // Raw responses
+    // ------------------------------------------------------------------
+
+    /**
+     * Send a request built by a generated ...Request() method, for example
+     * $client->documents()->getDocumentProcessingResultByCorrelationIdRequest($id),
+     * and return the response exactly as the API sent it, whatever its
+     * status. The typed models can't give the body back unchanged: an empty
+     * object reads back as an empty array, and a number too big for an int as
+     * a float.
+     *
+     * The request goes out on this client's own HTTP client with the send
+     * options a generated call adds (debug stream, client certificate and
+     * key), and with http_errors off, so a 4xx or 5xx is returned rather than
+     * thrown.
+     *
+     * @throws ApiException      when no response arrives (a connection or
+     *                           other transfer error), as from a generated call.
+     * @throws \RuntimeException when the configured debug file can't be opened.
+     */
+    public function sendRaw(RequestInterface $request): ResponseInterface
+    {
+        return $this->send(
+            $request,
+            [RequestOptions::HTTP_ERRORS => false] + HttpClientOptions::fromConfiguration($this->configuration),
+        );
     }
 
     // ------------------------------------------------------------------
@@ -472,8 +504,7 @@ class GeminaClient
         $parts[] = [
             'name' => 'file',
             'contents' => Utils::tryFopen($path, 'rb'),
-            'filename' => basename($file->getPathname()),
-        ];
+        ] + UploadPart::fields($file);
 
         $body = new MultipartStream($parts);
         $headers = [
@@ -498,23 +529,7 @@ class GeminaClient
             $body,
         );
 
-        try {
-            $response = $this->httpClient->send($request);
-        } catch (RequestException $e) {
-            throw new ApiException(
-                sprintf('[%d] %s', (int) $e->getCode(), $e->getMessage()),
-                (int) $e->getCode(),
-                $e->getResponse() !== null ? $e->getResponse()->getHeaders() : null,
-                $e->getResponse() !== null ? (string) $e->getResponse()->getBody() : null,
-            );
-        } catch (ConnectException $e) {
-            throw new ApiException(
-                sprintf('[%d] %s', (int) $e->getCode(), $e->getMessage()),
-                (int) $e->getCode(),
-                null,
-                null,
-            );
-        }
+        $response = $this->send($request, []);
 
         $statusCode = $response->getStatusCode();
         $content = (string) $response->getBody();
@@ -545,6 +560,33 @@ class GeminaClient
         return $this->expectResult(
             ObjectSerializer::deserialize($decoded, DocumentProcessingResultOutDTO::class),
         );
+    }
+
+    /**
+     * Send on the shared HTTP client, raising transfer errors as the
+     * generated ApiException, the way the generated calls do.
+     *
+     * @param array<string, mixed> $options Guzzle request options.
+     */
+    private function send(RequestInterface $request, array $options): ResponseInterface
+    {
+        try {
+            return $this->httpClient->send($request, $options);
+        } catch (RequestException $e) {
+            throw new ApiException(
+                sprintf('[%d] %s', (int) $e->getCode(), $e->getMessage()),
+                (int) $e->getCode(),
+                $e->getResponse() !== null ? $e->getResponse()->getHeaders() : null,
+                $e->getResponse() !== null ? (string) $e->getResponse()->getBody() : null,
+            );
+        } catch (ConnectException $e) {
+            throw new ApiException(
+                sprintf('[%d] %s', (int) $e->getCode(), $e->getMessage()),
+                (int) $e->getCode(),
+                null,
+                null,
+            );
+        }
     }
 
     private function toFileObject(string|\SplFileObject $source): \SplFileObject

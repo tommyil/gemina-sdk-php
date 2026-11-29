@@ -17,6 +17,7 @@ use Gemina\Sdk\Model\WebDocumentUploadInDTO;
 use Gemina\Sdk\SdkVersion;
 use Gemina\Sdk\UrlSource;
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
@@ -27,6 +28,8 @@ use Psr\Http\Message\RequestInterface;
 
 final class GeminaClientTest extends TestCase
 {
+    use MultipartParts;
+
     private const CORRELATION_ID = 'corr-123';
 
     private const SAMPLE_URL = 'https://api.gemina.co/api/v1/users/tutorial-samples/invoice/2/sample-invoice-1.png';
@@ -78,6 +81,21 @@ final class GeminaClientTest extends TestCase
         self::assertInstanceOf(WebhooksApi::class, $client->webhooks());
         self::assertSame($client->webhooks(), $client->webhooks());
         self::assertSame($client->getConfiguration(), $client->webhooks()->getConfig());
+    }
+
+    /**
+     * Every generated API group loads: PHP refuses a whole class when two
+     * generated methods share a name (TemplatesApi did, before the
+     * operationIdNameMappings in config/php.json).
+     */
+    public function testEveryGeneratedApiClassLoads(): void
+    {
+        $files = glob(__DIR__ . '/../lib/Api/*Api.php');
+        self::assertNotEmpty($files);
+        foreach ($files as $file) {
+            $class = 'Gemina\\Sdk\\Api\\' . basename($file, '.php');
+            self::assertInstanceOf($class, new $class());
+        }
     }
 
     // ------------------------------------------------------------------
@@ -585,6 +603,88 @@ final class GeminaClientTest extends TestCase
     }
 
     // ------------------------------------------------------------------
+    // sendRaw — the response exactly as sent
+    // ------------------------------------------------------------------
+
+    /**
+     * A 409 is returned, not thrown (http_errors off), with its body byte for
+     * byte: the typed models read an empty object back as [] and a number
+     * too big for an int as a float.
+     */
+    public function testSendRawReturnsA409WithItsExactBody(): void
+    {
+        $body = '{"status":"failed","data":{"values":{}},"errors":[],'
+            . '"meta":{"correlationId":"corr-409","above2pow53":9007199254740993,"aboveInt64":12345678901234567890123}}';
+        $mock = new MockHandler([new Response(409, ['Content-Type' => 'application/json'], $body)]);
+        $client = $this->rawClient($mock);
+
+        $request = $client->documents()->resumeTutorialRequestRequest('attempt-1');
+        $response = $client->sendRaw($request);
+
+        self::assertSame(409, $response->getStatusCode());
+        self::assertSame($body, (string) $response->getBody());
+        self::assertSame('POST', $mock->getLastRequest()->getMethod());
+        self::assertSame(
+            'https://api.example.invalid/api/v1/documents/tutorials/attempt-1/resume',
+            (string) $mock->getLastRequest()->getUri(),
+        );
+        self::assertFalse($mock->getLastOptions()['http_errors']);
+    }
+
+    /**
+     * sendRaw adds the options a generated call sends with (client
+     * certificate, private key, debug stream), from the same Configuration.
+     */
+    public function testSendRawSendsWithTheGeneratedCallsOptions(): void
+    {
+        $debugFile = tempnam(sys_get_temp_dir(), 'gemina-sdk-debug-');
+        try {
+            $mock = new MockHandler([
+                new Response(200, ['Content-Type' => 'application/json'], $this->resultJson('success')),
+                new Response(409, ['Content-Type' => 'application/json'], '{}'),
+            ]);
+            $client = $this->rawClient($mock);
+            $config = $client->getConfiguration();
+            $config->setCertFile('/certs/client.pem');
+            $config->setKeyFile('/certs/client.key');
+            $config->setDebug(true);
+            $config->setDebugFile($debugFile);
+
+            $client->documents()->getDocumentProcessingResultByCorrelationId(self::CORRELATION_ID);
+            $generated = $mock->getLastOptions();
+            $client->sendRaw($client->documents()->getDocumentProcessingResultByCorrelationIdRequest(self::CORRELATION_ID));
+            $raw = $mock->getLastOptions();
+
+            foreach ([[$generated, true], [$raw, false]] as [$options, $httpErrors]) {
+                self::assertSame('/certs/client.pem', $options['cert']);
+                self::assertSame('/certs/client.key', $options['ssl_key']);
+                self::assertSame($debugFile, stream_get_meta_data($options['debug'])['uri']);
+                self::assertSame($httpErrors, $options['http_errors']);
+            }
+        } finally {
+            unlink($debugFile);
+        }
+    }
+
+    /** With no response to return, sendRaw raises ApiException, as a generated call does. */
+    public function testSendRawRaisesApiExceptionWhenNoResponseArrives(): void
+    {
+        $mock = new MockHandler([
+            static fn (RequestInterface $request) => throw new ConnectException('connection refused', $request),
+        ]);
+        $client = $this->rawClient($mock);
+
+        try {
+            $client->sendRaw($client->documents()->resumeTutorialRequestRequest('attempt-1'));
+            self::fail('expected ApiException');
+        } catch (ApiException $e) {
+            self::assertSame(0, $e->getCode());
+            self::assertStringContainsString('connection refused', $e->getMessage());
+            self::assertNull($e->getResponseBody());
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
 
@@ -621,6 +721,14 @@ final class GeminaClientTest extends TestCase
         ]);
     }
 
+    /** A client on $mock with the real generated APIs and Guzzle's default middleware. */
+    private function rawClient(MockHandler $mock): GeminaClient
+    {
+        return new GeminaClient('test-api-key', 'https://api.example.invalid', [
+            'httpClient' => new Client(['handler' => HandlerStack::create($mock)]),
+        ]);
+    }
+
     private function processingResult(string $status, ?string $correlationId = self::CORRELATION_ID): DocumentProcessingResultOutDTO
     {
         $data = ['status' => $status];
@@ -637,60 +745,6 @@ final class GeminaClientTest extends TestCase
             'status' => $status,
             'meta' => ['correlationId' => $correlationId],
         ], JSON_THROW_ON_ERROR);
-    }
-
-    /**
-     * Splits a multipart/form-data request into its parts by the boundary it
-     * declared, keeping each part's name, filename, Content-Type and value
-     * exactly as sent.
-     *
-     * @return list<array{name: string, filename: ?string, contentType: ?string, value: string}>
-     */
-    private function multipartParts(RequestInterface $request): array
-    {
-        self::assertSame(1, preg_match('/^multipart\/form-data; boundary=(\S+)$/', $request->getHeaderLine('Content-Type'), $m));
-        $sections = explode('--' . $m[1], (string) $request->getBody());
-        self::assertGreaterThan(2, count($sections));
-        self::assertSame("--\r\n", array_pop($sections), 'multipart body is not closed by its boundary');
-        self::assertSame('', array_shift($sections), 'unexpected multipart preamble');
-
-        $parts = [];
-        foreach ($sections as $section) {
-            self::assertStringStartsWith("\r\n", $section);
-            self::assertStringEndsWith("\r\n", $section);
-            [$head, $value] = explode("\r\n\r\n", substr($section, 2, -2), 2) + [1 => null];
-            self::assertNotNull($value, "malformed multipart part:\n" . $section);
-
-            $headers = [];
-            foreach (explode("\r\n", $head) as $line) {
-                [$headerName, $headerValue] = array_map('trim', explode(':', $line, 2)) + [1 => null];
-                self::assertNotNull($headerValue, 'malformed multipart part header: ' . $line);
-                $headers[strtolower($headerName)] = $headerValue;
-            }
-            $disposition = $headers['content-disposition'] ?? '';
-            self::assertSame(1, preg_match('/^form-data; name="([^"]*)"/', $disposition, $name), 'part without a name: ' . $disposition);
-
-            $parts[] = [
-                'name' => $name[1],
-                'filename' => preg_match('/; filename="([^"]*)"/', $disposition, $filename) === 1 ? $filename[1] : null,
-                'contentType' => $headers['content-type'] ?? null,
-                'value' => $value,
-            ];
-        }
-
-        return $parts;
-    }
-
-    /**
-     * @param list<array{name: string, value: string}> $parts
-     * @return list<string> the values of every part with that name, in wire order
-     */
-    private function partValues(array $parts, string $name): array
-    {
-        return array_values(array_map(
-            static fn (array $part): string => $part['value'],
-            array_filter($parts, static fn (array $part): bool => $part['name'] === $name),
-        ));
     }
 
     /**

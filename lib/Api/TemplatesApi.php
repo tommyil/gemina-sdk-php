@@ -89,14 +89,14 @@ class TemplatesApi
         'generateTemplate' => [
             'multipart/form-data',
         ],
-        'generateTemplateAsync' => [
-            'multipart/form-data',
-        ],
         'generateTemplateFromUrl' => [
             'application/json',
         ],
-        'generateTemplateFromUrlAsync' => [
+        'generateTemplateFromUrlQueued' => [
             'application/json',
+        ],
+        'generateTemplateQueued' => [
+            'multipart/form-data',
         ],
         'getTemplate' => [
             'application/json',
@@ -1495,292 +1495,13 @@ class TemplatesApi
                         ];
                     }
                 }
-                // for HTTP post (form)
-                $httpBody = new MultipartStream($multipartContents);
-
-            } elseif (stripos($headers['Content-Type'], 'application/json') !== false) {
-                # if Content-Type contains "application/json", json_encode the form parameters
-                $httpBody = \GuzzleHttp\Utils::jsonEncode($formParams);
-            } else {
-                // for HTTP post (form)
-                $httpBody = ObjectSerializer::buildQuery($formParams);
-            }
-        }
-
-        // this endpoint requires OAuth (access token)
-        if (!empty($this->config->getAccessToken())) {
-            $headers['Authorization'] = 'Bearer ' . $this->config->getAccessToken();
-        }
-
-        $defaultHeaders = [];
-        if ($this->config->getUserAgent()) {
-            $defaultHeaders['User-Agent'] = $this->config->getUserAgent();
-        }
-
-        $headers = array_merge(
-            $defaultHeaders,
-            $headerParams,
-            $headers
-        );
-
-        $operationHost = $this->config->getHost();
-        $query = ObjectSerializer::buildQuery($queryParams);
-        return new Request(
-            'POST',
-            $operationHost . $resourcePath . ($query ? "?{$query}" : ''),
-            $headers,
-            $httpBody
-        );
-    }
-
-    /**
-     * Operation generateTemplateAsync
-     *
-     * Generate template from file (async)
-     *
-     * @param  \SplFileObject $file file (required)
-     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateAsync'] to see the possible values for this operation
-     *
-     * @throws \Gemina\Sdk\ApiException on non-2xx response or if the response body is not in the expected format
-     * @throws \InvalidArgumentException
-     * @return \Gemina\Sdk\Model\TemplateOutDTO|\Gemina\Sdk\Model\HTTPValidationError
-     */
-    public function generateTemplateAsync($file, string $contentType = self::contentTypes['generateTemplateAsync'][0])
-    {
-        list($response) = $this->generateTemplateAsyncWithHttpInfo($file, $contentType);
-        return $response;
-    }
-
-    /**
-     * Operation generateTemplateAsyncWithHttpInfo
-     *
-     * Generate template from file (async)
-     *
-     * @param  \SplFileObject $file (required)
-     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateAsync'] to see the possible values for this operation
-     *
-     * @throws \Gemina\Sdk\ApiException on non-2xx response or if the response body is not in the expected format
-     * @throws \InvalidArgumentException
-     * @return array of \Gemina\Sdk\Model\TemplateOutDTO|\Gemina\Sdk\Model\HTTPValidationError, HTTP status code, HTTP response headers (array of strings)
-     */
-    public function generateTemplateAsyncWithHttpInfo($file, string $contentType = self::contentTypes['generateTemplateAsync'][0])
-    {
-        $request = $this->generateTemplateAsyncRequest($file, $contentType);
-
-        try {
-            $options = $this->createHttpClientOption();
-            try {
-                $response = $this->client->send($request, $options);
-            } catch (RequestException $e) {
-                throw new ApiException(
-                    "[{$e->getCode()}] {$e->getMessage()}",
-                    (int) $e->getCode(),
-                    $e->getResponse() ? $e->getResponse()->getHeaders() : null,
-                    $e->getResponse() ? (string) $e->getResponse()->getBody() : null
-                );
-            } catch (ConnectException $e) {
-                throw new ApiException(
-                    "[{$e->getCode()}] {$e->getMessage()}",
-                    (int) $e->getCode(),
-                    null,
-                    null
-                );
-            }
-
-            $statusCode = $response->getStatusCode();
-
-
-            switch($statusCode) {
-                case 202:
-                    return $this->handleResponseWithDataType(
-                        '\Gemina\Sdk\Model\TemplateOutDTO',
-                        $request,
-                        $response,
-                    );
-                case 422:
-                    return $this->handleResponseWithDataType(
-                        '\Gemina\Sdk\Model\HTTPValidationError',
-                        $request,
-                        $response,
-                    );
-            }
-
-            
-
-            if ($statusCode < 200 || $statusCode > 299) {
-                throw new ApiException(
-                    sprintf(
-                        '[%d] Error connecting to the API (%s)',
-                        $statusCode,
-                        (string) $request->getUri()
-                    ),
-                    $statusCode,
-                    $response->getHeaders(),
-                    (string) $response->getBody()
-                );
-            }
-
-            return $this->handleResponseWithDataType(
-                '\Gemina\Sdk\Model\TemplateOutDTO',
-                $request,
-                $response,
-            );
-        } catch (ApiException $e) {
-            switch ($e->getCode()) {
-                case 202:
-                    $data = ObjectSerializer::deserialize(
-                        $e->getResponseBody(),
-                        '\Gemina\Sdk\Model\TemplateOutDTO',
-                        $e->getResponseHeaders()
-                    );
-                    $e->setResponseObject($data);
-                    throw $e;
-                case 422:
-                    $data = ObjectSerializer::deserialize(
-                        $e->getResponseBody(),
-                        '\Gemina\Sdk\Model\HTTPValidationError',
-                        $e->getResponseHeaders()
-                    );
-                    $e->setResponseObject($data);
-                    throw $e;
-            }
-        
-
-            throw $e;
-        }
-    }
-
-    /**
-     * Operation generateTemplateAsyncAsync
-     *
-     * Generate template from file (async)
-     *
-     * @param  \SplFileObject $file (required)
-     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateAsync'] to see the possible values for this operation
-     *
-     * @throws \InvalidArgumentException
-     * @return \GuzzleHttp\Promise\PromiseInterface
-     */
-    public function generateTemplateAsyncAsync($file, string $contentType = self::contentTypes['generateTemplateAsync'][0])
-    {
-        return $this->generateTemplateAsyncAsyncWithHttpInfo($file, $contentType)
-            ->then(
-                function ($response) {
-                    return $response[0];
-                }
-            );
-    }
-
-    /**
-     * Operation generateTemplateAsyncAsyncWithHttpInfo
-     *
-     * Generate template from file (async)
-     *
-     * @param  \SplFileObject $file (required)
-     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateAsync'] to see the possible values for this operation
-     *
-     * @throws \InvalidArgumentException
-     * @return \GuzzleHttp\Promise\PromiseInterface
-     */
-    public function generateTemplateAsyncAsyncWithHttpInfo($file, string $contentType = self::contentTypes['generateTemplateAsync'][0])
-    {
-        $returnType = '\Gemina\Sdk\Model\TemplateOutDTO';
-        $request = $this->generateTemplateAsyncRequest($file, $contentType);
-
-        return $this->client
-            ->sendAsync($request, $this->createHttpClientOption())
-            ->then(
-                function ($response) use ($returnType) {
-                    if ($returnType === '\SplFileObject') {
-                        $content = $response->getBody(); //stream goes to serializer
-                    } else {
-                        $content = (string) $response->getBody();
-                        if ($returnType !== 'string') {
-                            $content = json_decode($content);
+                // Gemina: an SplFileObject's part is named and typed after the
+                // caller's path, not the resolved one (config/README.md).
+                if ($file instanceof \SplFileObject) {
+                    foreach ($multipartContents as $index => $part) {
+                        if ($part['name'] === 'file') {
+                            $multipartContents[$index] += \Gemina\Sdk\UploadPart::fields($file);
                         }
-                    }
-
-                    return [
-                        ObjectSerializer::deserialize($content, $returnType, []),
-                        $response->getStatusCode(),
-                        $response->getHeaders()
-                    ];
-                },
-                function ($exception) {
-                    $response = $exception->getResponse();
-                    $statusCode = $response->getStatusCode();
-                    throw new ApiException(
-                        sprintf(
-                            '[%d] Error connecting to the API (%s)',
-                            $statusCode,
-                            $exception->getRequest()->getUri()
-                        ),
-                        $statusCode,
-                        $response->getHeaders(),
-                        (string) $response->getBody()
-                    );
-                }
-            );
-    }
-
-    /**
-     * Create request for operation 'generateTemplateAsync'
-     *
-     * @param  \SplFileObject $file (required)
-     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateAsync'] to see the possible values for this operation
-     *
-     * @throws \InvalidArgumentException
-     * @return \GuzzleHttp\Psr7\Request
-     */
-    public function generateTemplateAsyncRequest($file, string $contentType = self::contentTypes['generateTemplateAsync'][0])
-    {
-
-        // verify the required parameter 'file' is set
-        if ($file === null || (is_array($file) && count($file) === 0)) {
-            throw new \InvalidArgumentException(
-                'Missing the required parameter $file when calling generateTemplateAsync'
-            );
-        }
-
-
-        $resourcePath = '/api/v1/templates/generate/requests';
-        $formParams = [];
-        $queryParams = [];
-        $headerParams = [];
-        $httpBody = '';
-        $multipart = false;
-
-
-
-
-        // form params
-        $formDataProcessor = new FormDataProcessor();
-
-        $formData = $formDataProcessor->prepare([
-            'file' => $file,
-        ]);
-
-        $formParams = $formDataProcessor->flatten($formData);
-        $multipart = $formDataProcessor->has_file;
-
-        $multipart = true;
-        $headers = $this->headerSelector->selectHeaders(
-            ['application/json', ],
-            $contentType,
-            $multipart
-        );
-
-        // for model (json/xml)
-        if (count($formParams) > 0) {
-            if ($multipart) {
-                $multipartContents = [];
-                foreach ($formParams as $formParamName => $formParamValue) {
-                    $formParamValueItems = is_array($formParamValue) ? $formParamValue : [$formParamValue];
-                    foreach ($formParamValueItems as $formParamValueItem) {
-                        $multipartContents[] = [
-                            'name' => $formParamName,
-                            'contents' => $formParamValueItem
-                        ];
                     }
                 }
                 // for HTTP post (form)
@@ -2107,38 +1828,38 @@ class TemplatesApi
     }
 
     /**
-     * Operation generateTemplateFromUrlAsync
+     * Operation generateTemplateFromUrlQueued
      *
      * Generate template from URL (async)
      *
      * @param  \Gemina\Sdk\Model\GenerateTemplateFromUrlInDTO $generate_template_from_url_in_dto generate_template_from_url_in_dto (required)
-     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateFromUrlAsync'] to see the possible values for this operation
+     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateFromUrlQueued'] to see the possible values for this operation
      *
      * @throws \Gemina\Sdk\ApiException on non-2xx response or if the response body is not in the expected format
      * @throws \InvalidArgumentException
      * @return \Gemina\Sdk\Model\TemplateOutDTO|\Gemina\Sdk\Model\HTTPValidationError
      */
-    public function generateTemplateFromUrlAsync($generate_template_from_url_in_dto, string $contentType = self::contentTypes['generateTemplateFromUrlAsync'][0])
+    public function generateTemplateFromUrlQueued($generate_template_from_url_in_dto, string $contentType = self::contentTypes['generateTemplateFromUrlQueued'][0])
     {
-        list($response) = $this->generateTemplateFromUrlAsyncWithHttpInfo($generate_template_from_url_in_dto, $contentType);
+        list($response) = $this->generateTemplateFromUrlQueuedWithHttpInfo($generate_template_from_url_in_dto, $contentType);
         return $response;
     }
 
     /**
-     * Operation generateTemplateFromUrlAsyncWithHttpInfo
+     * Operation generateTemplateFromUrlQueuedWithHttpInfo
      *
      * Generate template from URL (async)
      *
      * @param  \Gemina\Sdk\Model\GenerateTemplateFromUrlInDTO $generate_template_from_url_in_dto (required)
-     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateFromUrlAsync'] to see the possible values for this operation
+     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateFromUrlQueued'] to see the possible values for this operation
      *
      * @throws \Gemina\Sdk\ApiException on non-2xx response or if the response body is not in the expected format
      * @throws \InvalidArgumentException
      * @return array of \Gemina\Sdk\Model\TemplateOutDTO|\Gemina\Sdk\Model\HTTPValidationError, HTTP status code, HTTP response headers (array of strings)
      */
-    public function generateTemplateFromUrlAsyncWithHttpInfo($generate_template_from_url_in_dto, string $contentType = self::contentTypes['generateTemplateFromUrlAsync'][0])
+    public function generateTemplateFromUrlQueuedWithHttpInfo($generate_template_from_url_in_dto, string $contentType = self::contentTypes['generateTemplateFromUrlQueued'][0])
     {
-        $request = $this->generateTemplateFromUrlAsyncRequest($generate_template_from_url_in_dto, $contentType);
+        $request = $this->generateTemplateFromUrlQueuedRequest($generate_template_from_url_in_dto, $contentType);
 
         try {
             $options = $this->createHttpClientOption();
@@ -2224,19 +1945,19 @@ class TemplatesApi
     }
 
     /**
-     * Operation generateTemplateFromUrlAsyncAsync
+     * Operation generateTemplateFromUrlQueuedAsync
      *
      * Generate template from URL (async)
      *
      * @param  \Gemina\Sdk\Model\GenerateTemplateFromUrlInDTO $generate_template_from_url_in_dto (required)
-     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateFromUrlAsync'] to see the possible values for this operation
+     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateFromUrlQueued'] to see the possible values for this operation
      *
      * @throws \InvalidArgumentException
      * @return \GuzzleHttp\Promise\PromiseInterface
      */
-    public function generateTemplateFromUrlAsyncAsync($generate_template_from_url_in_dto, string $contentType = self::contentTypes['generateTemplateFromUrlAsync'][0])
+    public function generateTemplateFromUrlQueuedAsync($generate_template_from_url_in_dto, string $contentType = self::contentTypes['generateTemplateFromUrlQueued'][0])
     {
-        return $this->generateTemplateFromUrlAsyncAsyncWithHttpInfo($generate_template_from_url_in_dto, $contentType)
+        return $this->generateTemplateFromUrlQueuedAsyncWithHttpInfo($generate_template_from_url_in_dto, $contentType)
             ->then(
                 function ($response) {
                     return $response[0];
@@ -2245,20 +1966,20 @@ class TemplatesApi
     }
 
     /**
-     * Operation generateTemplateFromUrlAsyncAsyncWithHttpInfo
+     * Operation generateTemplateFromUrlQueuedAsyncWithHttpInfo
      *
      * Generate template from URL (async)
      *
      * @param  \Gemina\Sdk\Model\GenerateTemplateFromUrlInDTO $generate_template_from_url_in_dto (required)
-     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateFromUrlAsync'] to see the possible values for this operation
+     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateFromUrlQueued'] to see the possible values for this operation
      *
      * @throws \InvalidArgumentException
      * @return \GuzzleHttp\Promise\PromiseInterface
      */
-    public function generateTemplateFromUrlAsyncAsyncWithHttpInfo($generate_template_from_url_in_dto, string $contentType = self::contentTypes['generateTemplateFromUrlAsync'][0])
+    public function generateTemplateFromUrlQueuedAsyncWithHttpInfo($generate_template_from_url_in_dto, string $contentType = self::contentTypes['generateTemplateFromUrlQueued'][0])
     {
         $returnType = '\Gemina\Sdk\Model\TemplateOutDTO';
-        $request = $this->generateTemplateFromUrlAsyncRequest($generate_template_from_url_in_dto, $contentType);
+        $request = $this->generateTemplateFromUrlQueuedRequest($generate_template_from_url_in_dto, $contentType);
 
         return $this->client
             ->sendAsync($request, $this->createHttpClientOption())
@@ -2297,21 +2018,21 @@ class TemplatesApi
     }
 
     /**
-     * Create request for operation 'generateTemplateFromUrlAsync'
+     * Create request for operation 'generateTemplateFromUrlQueued'
      *
      * @param  \Gemina\Sdk\Model\GenerateTemplateFromUrlInDTO $generate_template_from_url_in_dto (required)
-     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateFromUrlAsync'] to see the possible values for this operation
+     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateFromUrlQueued'] to see the possible values for this operation
      *
      * @throws \InvalidArgumentException
      * @return \GuzzleHttp\Psr7\Request
      */
-    public function generateTemplateFromUrlAsyncRequest($generate_template_from_url_in_dto, string $contentType = self::contentTypes['generateTemplateFromUrlAsync'][0])
+    public function generateTemplateFromUrlQueuedRequest($generate_template_from_url_in_dto, string $contentType = self::contentTypes['generateTemplateFromUrlQueued'][0])
     {
 
         // verify the required parameter 'generate_template_from_url_in_dto' is set
         if ($generate_template_from_url_in_dto === null || (is_array($generate_template_from_url_in_dto) && count($generate_template_from_url_in_dto) === 0)) {
             throw new \InvalidArgumentException(
-                'Missing the required parameter $generate_template_from_url_in_dto when calling generateTemplateFromUrlAsync'
+                'Missing the required parameter $generate_template_from_url_in_dto when calling generateTemplateFromUrlQueued'
             );
         }
 
@@ -2351,6 +2072,303 @@ class TemplatesApi
                             'name' => $formParamName,
                             'contents' => $formParamValueItem
                         ];
+                    }
+                }
+                // for HTTP post (form)
+                $httpBody = new MultipartStream($multipartContents);
+
+            } elseif (stripos($headers['Content-Type'], 'application/json') !== false) {
+                # if Content-Type contains "application/json", json_encode the form parameters
+                $httpBody = \GuzzleHttp\Utils::jsonEncode($formParams);
+            } else {
+                // for HTTP post (form)
+                $httpBody = ObjectSerializer::buildQuery($formParams);
+            }
+        }
+
+        // this endpoint requires OAuth (access token)
+        if (!empty($this->config->getAccessToken())) {
+            $headers['Authorization'] = 'Bearer ' . $this->config->getAccessToken();
+        }
+
+        $defaultHeaders = [];
+        if ($this->config->getUserAgent()) {
+            $defaultHeaders['User-Agent'] = $this->config->getUserAgent();
+        }
+
+        $headers = array_merge(
+            $defaultHeaders,
+            $headerParams,
+            $headers
+        );
+
+        $operationHost = $this->config->getHost();
+        $query = ObjectSerializer::buildQuery($queryParams);
+        return new Request(
+            'POST',
+            $operationHost . $resourcePath . ($query ? "?{$query}" : ''),
+            $headers,
+            $httpBody
+        );
+    }
+
+    /**
+     * Operation generateTemplateQueued
+     *
+     * Generate template from file (async)
+     *
+     * @param  \SplFileObject $file file (required)
+     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateQueued'] to see the possible values for this operation
+     *
+     * @throws \Gemina\Sdk\ApiException on non-2xx response or if the response body is not in the expected format
+     * @throws \InvalidArgumentException
+     * @return \Gemina\Sdk\Model\TemplateOutDTO|\Gemina\Sdk\Model\HTTPValidationError
+     */
+    public function generateTemplateQueued($file, string $contentType = self::contentTypes['generateTemplateQueued'][0])
+    {
+        list($response) = $this->generateTemplateQueuedWithHttpInfo($file, $contentType);
+        return $response;
+    }
+
+    /**
+     * Operation generateTemplateQueuedWithHttpInfo
+     *
+     * Generate template from file (async)
+     *
+     * @param  \SplFileObject $file (required)
+     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateQueued'] to see the possible values for this operation
+     *
+     * @throws \Gemina\Sdk\ApiException on non-2xx response or if the response body is not in the expected format
+     * @throws \InvalidArgumentException
+     * @return array of \Gemina\Sdk\Model\TemplateOutDTO|\Gemina\Sdk\Model\HTTPValidationError, HTTP status code, HTTP response headers (array of strings)
+     */
+    public function generateTemplateQueuedWithHttpInfo($file, string $contentType = self::contentTypes['generateTemplateQueued'][0])
+    {
+        $request = $this->generateTemplateQueuedRequest($file, $contentType);
+
+        try {
+            $options = $this->createHttpClientOption();
+            try {
+                $response = $this->client->send($request, $options);
+            } catch (RequestException $e) {
+                throw new ApiException(
+                    "[{$e->getCode()}] {$e->getMessage()}",
+                    (int) $e->getCode(),
+                    $e->getResponse() ? $e->getResponse()->getHeaders() : null,
+                    $e->getResponse() ? (string) $e->getResponse()->getBody() : null
+                );
+            } catch (ConnectException $e) {
+                throw new ApiException(
+                    "[{$e->getCode()}] {$e->getMessage()}",
+                    (int) $e->getCode(),
+                    null,
+                    null
+                );
+            }
+
+            $statusCode = $response->getStatusCode();
+
+
+            switch($statusCode) {
+                case 202:
+                    return $this->handleResponseWithDataType(
+                        '\Gemina\Sdk\Model\TemplateOutDTO',
+                        $request,
+                        $response,
+                    );
+                case 422:
+                    return $this->handleResponseWithDataType(
+                        '\Gemina\Sdk\Model\HTTPValidationError',
+                        $request,
+                        $response,
+                    );
+            }
+
+            
+
+            if ($statusCode < 200 || $statusCode > 299) {
+                throw new ApiException(
+                    sprintf(
+                        '[%d] Error connecting to the API (%s)',
+                        $statusCode,
+                        (string) $request->getUri()
+                    ),
+                    $statusCode,
+                    $response->getHeaders(),
+                    (string) $response->getBody()
+                );
+            }
+
+            return $this->handleResponseWithDataType(
+                '\Gemina\Sdk\Model\TemplateOutDTO',
+                $request,
+                $response,
+            );
+        } catch (ApiException $e) {
+            switch ($e->getCode()) {
+                case 202:
+                    $data = ObjectSerializer::deserialize(
+                        $e->getResponseBody(),
+                        '\Gemina\Sdk\Model\TemplateOutDTO',
+                        $e->getResponseHeaders()
+                    );
+                    $e->setResponseObject($data);
+                    throw $e;
+                case 422:
+                    $data = ObjectSerializer::deserialize(
+                        $e->getResponseBody(),
+                        '\Gemina\Sdk\Model\HTTPValidationError',
+                        $e->getResponseHeaders()
+                    );
+                    $e->setResponseObject($data);
+                    throw $e;
+            }
+        
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Operation generateTemplateQueuedAsync
+     *
+     * Generate template from file (async)
+     *
+     * @param  \SplFileObject $file (required)
+     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateQueued'] to see the possible values for this operation
+     *
+     * @throws \InvalidArgumentException
+     * @return \GuzzleHttp\Promise\PromiseInterface
+     */
+    public function generateTemplateQueuedAsync($file, string $contentType = self::contentTypes['generateTemplateQueued'][0])
+    {
+        return $this->generateTemplateQueuedAsyncWithHttpInfo($file, $contentType)
+            ->then(
+                function ($response) {
+                    return $response[0];
+                }
+            );
+    }
+
+    /**
+     * Operation generateTemplateQueuedAsyncWithHttpInfo
+     *
+     * Generate template from file (async)
+     *
+     * @param  \SplFileObject $file (required)
+     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateQueued'] to see the possible values for this operation
+     *
+     * @throws \InvalidArgumentException
+     * @return \GuzzleHttp\Promise\PromiseInterface
+     */
+    public function generateTemplateQueuedAsyncWithHttpInfo($file, string $contentType = self::contentTypes['generateTemplateQueued'][0])
+    {
+        $returnType = '\Gemina\Sdk\Model\TemplateOutDTO';
+        $request = $this->generateTemplateQueuedRequest($file, $contentType);
+
+        return $this->client
+            ->sendAsync($request, $this->createHttpClientOption())
+            ->then(
+                function ($response) use ($returnType) {
+                    if ($returnType === '\SplFileObject') {
+                        $content = $response->getBody(); //stream goes to serializer
+                    } else {
+                        $content = (string) $response->getBody();
+                        if ($returnType !== 'string') {
+                            $content = json_decode($content);
+                        }
+                    }
+
+                    return [
+                        ObjectSerializer::deserialize($content, $returnType, []),
+                        $response->getStatusCode(),
+                        $response->getHeaders()
+                    ];
+                },
+                function ($exception) {
+                    $response = $exception->getResponse();
+                    $statusCode = $response->getStatusCode();
+                    throw new ApiException(
+                        sprintf(
+                            '[%d] Error connecting to the API (%s)',
+                            $statusCode,
+                            $exception->getRequest()->getUri()
+                        ),
+                        $statusCode,
+                        $response->getHeaders(),
+                        (string) $response->getBody()
+                    );
+                }
+            );
+    }
+
+    /**
+     * Create request for operation 'generateTemplateQueued'
+     *
+     * @param  \SplFileObject $file (required)
+     * @param  string $contentType The value for the Content-Type header. Check self::contentTypes['generateTemplateQueued'] to see the possible values for this operation
+     *
+     * @throws \InvalidArgumentException
+     * @return \GuzzleHttp\Psr7\Request
+     */
+    public function generateTemplateQueuedRequest($file, string $contentType = self::contentTypes['generateTemplateQueued'][0])
+    {
+
+        // verify the required parameter 'file' is set
+        if ($file === null || (is_array($file) && count($file) === 0)) {
+            throw new \InvalidArgumentException(
+                'Missing the required parameter $file when calling generateTemplateQueued'
+            );
+        }
+
+
+        $resourcePath = '/api/v1/templates/generate/requests';
+        $formParams = [];
+        $queryParams = [];
+        $headerParams = [];
+        $httpBody = '';
+        $multipart = false;
+
+
+
+
+        // form params
+        $formDataProcessor = new FormDataProcessor();
+
+        $formData = $formDataProcessor->prepare([
+            'file' => $file,
+        ]);
+
+        $formParams = $formDataProcessor->flatten($formData);
+        $multipart = $formDataProcessor->has_file;
+
+        $multipart = true;
+        $headers = $this->headerSelector->selectHeaders(
+            ['application/json', ],
+            $contentType,
+            $multipart
+        );
+
+        // for model (json/xml)
+        if (count($formParams) > 0) {
+            if ($multipart) {
+                $multipartContents = [];
+                foreach ($formParams as $formParamName => $formParamValue) {
+                    $formParamValueItems = is_array($formParamValue) ? $formParamValue : [$formParamValue];
+                    foreach ($formParamValueItems as $formParamValueItem) {
+                        $multipartContents[] = [
+                            'name' => $formParamName,
+                            'contents' => $formParamValueItem
+                        ];
+                    }
+                }
+                // Gemina: an SplFileObject's part is named and typed after the
+                // caller's path, not the resolved one (config/README.md).
+                if ($file instanceof \SplFileObject) {
+                    foreach ($multipartContents as $index => $part) {
+                        if ($part['name'] === 'file') {
+                            $multipartContents[$index] += \Gemina\Sdk\UploadPart::fields($file);
+                        }
                     }
                 }
                 // for HTTP post (form)
@@ -3631,23 +3649,9 @@ class TemplatesApi
      */
     protected function createHttpClientOption()
     {
-        $options = [];
-        if ($this->config->getDebug()) {
-            $options[RequestOptions::DEBUG] = fopen($this->config->getDebugFile(), 'a');
-            if (!$options[RequestOptions::DEBUG]) {
-                throw new \RuntimeException('Failed to open the debug file: ' . $this->config->getDebugFile());
-            }
-        }
-
-        if ($this->config->getCertFile()) {
-            $options[RequestOptions::CERT] = $this->config->getCertFile();
-        }
-
-        if ($this->config->getKeyFile()) {
-            $options[RequestOptions::SSL_KEY] = $this->config->getKeyFile();
-        }
-
-        return $options;
+        // Gemina: one implementation, shared with GeminaClient::sendRaw()
+        // (config/README.md).
+        return \Gemina\Sdk\HttpClientOptions::fromConfiguration($this->config);
     }
 
     private function handleResponseWithDataType(
