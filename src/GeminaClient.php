@@ -16,6 +16,7 @@ use Gemina\Sdk\Api\TemplatesApi;
 use Gemina\Sdk\Api\WebhooksApi;
 use Gemina\Sdk\Model\AddExtractionsInDTO;
 use Gemina\Sdk\Model\DocumentProcessingResultOutDTO;
+use Gemina\Sdk\Model\HTTPValidationError;
 use Gemina\Sdk\Model\ResponseStatus;
 use Gemina\Sdk\Model\WebDocumentUploadInDTO;
 use GuzzleHttp\Client;
@@ -206,8 +207,9 @@ class GeminaClient
      *
      * The request goes out on this client's own HTTP client with the send
      * options a generated call adds (debug stream, client certificate and
-     * key), and with http_errors off, so a 4xx or 5xx is returned rather than
-     * thrown.
+     * key), with http_errors off, so a 4xx or 5xx is returned rather than
+     * thrown, and with redirects off, so a 3xx is returned rather than
+     * followed.
      *
      * @throws ApiException      when no response arrives (a connection or
      *                           other transfer error), as from a generated call.
@@ -215,7 +217,10 @@ class GeminaClient
      */
     public function sendRaw(RequestInterface $request): ResponseInterface
     {
-        return $this->send($request, [RequestOptions::HTTP_ERRORS => false]);
+        return $this->send($request, [
+            RequestOptions::HTTP_ERRORS => false,
+            RequestOptions::ALLOW_REDIRECTS => false,
+        ]);
     }
 
     // ------------------------------------------------------------------
@@ -632,16 +637,7 @@ class GeminaClient
         $content = (string) $response->getBody();
 
         if ($statusCode < 200 || $statusCode > 299) {
-            throw new ApiException(
-                sprintf(
-                    '[%d] Error connecting to the API (%s)',
-                    $statusCode,
-                    (string) $request->getUri(),
-                ),
-                $statusCode,
-                $response->getHeaders(),
-                $content,
-            );
+            throw $this->httpError($request, $response, $content);
         }
 
         try {
@@ -783,12 +779,7 @@ class GeminaClient
         }
 
         if ($status < 200 || $status > 299) {
-            throw new ApiException(
-                sprintf('[%d] Error connecting to the API (%s)', $status, (string) $request->getUri()),
-                $status,
-                $response->getHeaders(),
-                $content,
-            );
+            throw $this->httpError($request, $response, $content);
         }
 
         $body = $this->decodeObject($content);
@@ -851,6 +842,31 @@ class GeminaClient
         }
 
         return new GeminaProcessingException($result, null, $status, $content);
+    }
+
+    /**
+     * The ApiException for a response outside 200-299 that the HTTP client
+     * returned, as a generated document submit builds it
+     * (DocumentApi::createDocumentProcessingRequestWithHttpInfo and its web
+     * twin): the status, headers and body, and for a 422 the FastAPI
+     * validation error as its response object.
+     */
+    private function httpError(RequestInterface $request, ResponseInterface $response, string $content): ApiException
+    {
+        $status = $response->getStatusCode();
+        $error = new ApiException(
+            sprintf('[%d] Error connecting to the API (%s)', $status, (string) $request->getUri()),
+            $status,
+            $response->getHeaders(),
+            $content,
+        );
+        if ($status === 422) {
+            $error->setResponseObject(
+                ObjectSerializer::deserialize($content, HTTPValidationError::class, $response->getHeaders()),
+            );
+        }
+
+        return $error;
     }
 
     /** The body as a JSON object, or null when it is not JSON or not an object. */

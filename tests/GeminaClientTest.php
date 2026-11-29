@@ -13,6 +13,7 @@ use Gemina\Sdk\GeminaProcessingException;
 use Gemina\Sdk\GeminaTimeoutException;
 use Gemina\Sdk\Model\DocumentProcessingMetaOutDTO;
 use Gemina\Sdk\Model\DocumentProcessingResultOutDTO;
+use Gemina\Sdk\Model\HTTPValidationError;
 use Gemina\Sdk\Model\WebDocumentUploadInDTO;
 use Gemina\Sdk\SdkVersion;
 use Gemina\Sdk\UrlSource;
@@ -851,6 +852,9 @@ final class GeminaClientTest extends TestCase
         self::assertInstanceOf(ApiException::class, $error);
         self::assertSame(422, $error->getCode());
         self::assertSame($body, $error->getResponseBody());
+        // Regression: the typed validation error the generated call attaches was missing.
+        self::assertInstanceOf(HTTPValidationError::class, $error->getResponseObject());
+        self::assertSame('bad', $error->getResponseObject()->getDetail()[0]->getMsg());
     }
 
     /** @return array<string, array{string}> */
@@ -960,6 +964,22 @@ final class GeminaClientTest extends TestCase
             (string) $mock->getLastRequest()->getUri(),
         );
         self::assertFalse($mock->getLastOptions()['http_errors']);
+    }
+
+    /** Regression: Guzzle followed the redirect, so the 307 itself was never returned. */
+    public function testSendRawReturnsA307WithoutFollowingIt(): void
+    {
+        $mock = new MockHandler([
+            new Response(307, ['Location' => 'https://api.example.invalid/elsewhere']),
+            new Response(200, ['Content-Type' => 'application/json'], '{}'),
+        ]);
+        $client = $this->rawClient($mock);
+
+        $response = $client->sendRaw($client->documents()->resumeTutorialRequestRequest('attempt-1'));
+
+        self::assertSame(307, $response->getStatusCode());
+        self::assertSame(['https://api.example.invalid/elsewhere'], $response->getHeader('Location'));
+        self::assertCount(1, $mock, 'the redirect must not be followed');
     }
 
     /**

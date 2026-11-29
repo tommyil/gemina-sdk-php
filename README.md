@@ -466,7 +466,7 @@ $correlationId = $accepted->getMeta()->getCorrelationId(); // save it
 $result = $client->documents()->getDocumentProcessingResultByCorrelationId($correlationId);
 ```
 
-The API's failure envelope throws `GeminaProcessingException` and any other HTTP error the generated `ApiException`, as in `processDocument()`. The SDK's own exceptions from a submit also carry `getHttpStatus()` and `getResponseBody()`, the response exactly as received.
+The API's failure envelope throws `GeminaProcessingException`, and any other HTTP error the generated `ApiException` (for a 422, with the FastAPI validation error as `getResponseObject()`). That differs from `processDocument()`, which maps any failed HTTP response body: a 500 `{"status":"failed","errors":["upstream unavailable"]}` (no list of error objects) is an `ApiException` here and a `GeminaProcessingException` there. The SDK's own exceptions from a submit also carry `getHttpStatus()` and `getResponseBody()`, the response exactly as received.
 
 ### Polling knobs
 
