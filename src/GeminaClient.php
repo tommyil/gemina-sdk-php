@@ -207,10 +207,7 @@ class GeminaClient
      */
     public function sendRaw(RequestInterface $request): ResponseInterface
     {
-        return $this->send(
-            $request,
-            [RequestOptions::HTTP_ERRORS => false] + HttpClientOptions::fromConfiguration($this->configuration),
-        );
+        return $this->send($request, [RequestOptions::HTTP_ERRORS => false]);
     }
 
     // ------------------------------------------------------------------
@@ -529,7 +526,7 @@ class GeminaClient
             $body,
         );
 
-        $response = $this->send($request, []);
+        $response = $this->send($request);
 
         $statusCode = $response->getStatusCode();
         $content = (string) $response->getBody();
@@ -563,15 +560,23 @@ class GeminaClient
     }
 
     /**
-     * Send on the shared HTTP client, raising transfer errors as the
-     * generated ApiException, the way the generated calls do.
+     * Send on the shared HTTP client with the options a generated call sends
+     * with (debug stream, client certificate and key), raising transfer
+     * errors as the generated ApiException, the way the generated calls do.
      *
-     * @param array<string, mixed> $options Guzzle request options.
+     * @param array<string, mixed> $options Further Guzzle request options.
+     *
+     * @throws ApiException      when no response arrives, or on an HTTP error
+     *                           status unless http_errors is off.
+     * @throws \RuntimeException when the configured debug file can't be opened.
      */
-    private function send(RequestInterface $request, array $options): ResponseInterface
+    private function send(RequestInterface $request, array $options = []): ResponseInterface
     {
         try {
-            return $this->httpClient->send($request, $options);
+            return $this->httpClient->send(
+                $request,
+                $options + HttpClientOptions::fromConfiguration($this->configuration),
+            );
         } catch (RequestException $e) {
             throw new ApiException(
                 sprintf('[%d] %s', (int) $e->getCode(), $e->getMessage()),

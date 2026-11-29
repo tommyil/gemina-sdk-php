@@ -666,6 +666,38 @@ final class GeminaClientTest extends TestCase
         }
     }
 
+    /**
+     * Defect: the hand-built file submit sent with no options, so
+     * processDocument ignored the Configuration's client certificate, key
+     * and debug settings that every generated call honours.
+     */
+    public function testFileSubmitSendsWithTheConfiguredSendOptions(): void
+    {
+        $debugFile = tempnam(sys_get_temp_dir(), 'gemina-sdk-debug-');
+        try {
+            $mock = new MockHandler([
+                new Response(200, ['Content-Type' => 'application/json'], $this->resultJson('success')),
+            ]);
+            $client = $this->rawClient($mock);
+            $config = $client->getConfiguration();
+            $config->setCertFile('/certs/client.pem');
+            $config->setKeyFile('/certs/client.key');
+            $config->setDebug(true);
+            $config->setDebugFile($debugFile);
+
+            $client->processDocument($this->tempInvoicePath(), ['invoice_headers']);
+
+            self::assertSame('/api/v1/documents/requests', $mock->getLastRequest()->getUri()->getPath());
+            $options = $mock->getLastOptions();
+            self::assertSame('/certs/client.pem', $options['cert'] ?? null);
+            self::assertSame('/certs/client.key', $options['ssl_key'] ?? null);
+            self::assertArrayHasKey('debug', $options);
+            self::assertSame($debugFile, stream_get_meta_data($options['debug'])['uri']);
+        } finally {
+            unlink($debugFile);
+        }
+    }
+
     /** With no response to return, sendRaw raises ApiException, as a generated call does. */
     public function testSendRawRaisesApiExceptionWhenNoResponseArrives(): void
     {
