@@ -67,6 +67,8 @@ $result = $client->processDocument(
 );
 ```
 
+A path or `SplFileObject` keeps its name (a symlink its own, not its target's). Ordinary names arrive exactly as given: any letters and digits (Hebrew, Arabic, CJK, accents), spaces and `. - _ ( ) , ' & + # [ ] ;`. A name with `"`, `\` or a control character is sent as Guzzle encodes it, and may not arrive unchanged.
+
 ## What you get back
 
 `processDocument()` returns a `DocumentProcessingResultOutDTO`:
@@ -439,6 +441,32 @@ foreach ($page->getData()->getDocuments() as $doc) {
     echo $doc->getMeta()->getDocumentId(), PHP_EOL;
 }
 ```
+
+The API picks a template file's conversion by its extension, so give the `templates()` uploads an `SplFileObject` whose name ends in the file's real extension (`invoice.pdf`, `scan.png`). The API's queued template operations (`generate_template_async`, `generate_template_from_url_async`) are `generateTemplateQueued()` and `generateTemplateFromUrlQueued()` here, because `generateTemplateAsync()` and `generateTemplateFromUrlAsync()` are the promise forms of the synchronous ones.
+
+### Raw responses
+
+The typed models can't always give a body back unchanged: an empty object (`"values": {}`) reads back as an empty array, and a number too large for an int as a float. To get a response exactly as sent, build the request with a generated `...Request()` method and send it with `sendRaw()`. It uses the client's own HTTP client and send options, and returns a 4xx or 5xx instead of throwing:
+
+```php
+$request = $client->documents()->getDocumentProcessingResultByCorrelationIdRequest($correlationId);
+$response = $client->sendRaw($request);
+echo $response->getStatusCode(), ' ', $response->getBody(), PHP_EOL;
+```
+
+### Submit without waiting
+
+`submitDocument()` takes the same arguments as `processDocument()`, submits once and returns the accepted result, so you can save its correlation id first and read the result later. It ignores the polling options.
+
+```php
+$accepted = $client->submitDocument('invoice.png', ['invoice_headers']);
+$correlationId = $accepted->getMeta()->getCorrelationId(); // save it
+
+// Later, from anywhere: status "in_process" until it finishes.
+$result = $client->documents()->getDocumentProcessingResultByCorrelationId($correlationId);
+```
+
+The API's failure envelope throws `GeminaProcessingException` and any other HTTP error the generated `ApiException`, as in `processDocument()`. The SDK's own exceptions from a submit also carry `getHttpStatus()` and `getResponseBody()`, the response exactly as received.
 
 ### Polling knobs
 
