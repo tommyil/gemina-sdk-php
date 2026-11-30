@@ -574,6 +574,23 @@ final class GeminaClientTest extends TestCase
     // Malformed responses / bad input
     // ------------------------------------------------------------------
 
+    /**
+     * Regression: an exception serialized by 0.17.2 (no response properties)
+     * unserializes without the constructor, and the getters then read
+     * uninitialized typed properties and threw an Error.
+     */
+    public function testGeminaExceptionSerializedBy0172StillAnswersItsGetters(): void
+    {
+        // serialize(new GeminaException('saved by 0.17.2', 7)) with 0.17.2's class.
+        $saved = "O:26:\"Gemina\\Sdk\\GeminaException\":7:{s:10:\"\0*\0message\";s:15:\"saved by 0.17.2\";s:17:\"\0Exception\0string\";s:0:\"\";s:7:\"\0*\0code\";i:7;s:7:\"\0*\0file\";s:12:\"/r12/gen.php\";s:7:\"\0*\0line\";i:3;s:16:\"\0Exception\0trace\";a:0:{}s:19:\"\0Exception\0previous\";N;}";
+        $error = unserialize($saved);
+
+        self::assertInstanceOf(GeminaException::class, $error);
+        self::assertSame('saved by 0.17.2', $error->getMessage());
+        self::assertNull($error->getHttpStatus());
+        self::assertNull($error->getResponseBody());
+    }
+
     public function testNonTerminalSubmitWithoutCorrelationIdThrowsGeminaException(): void
     {
         $documents = $this->mockDocuments();

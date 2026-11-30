@@ -34,12 +34,14 @@ class GeminaException extends \RuntimeException
      */
     public function getHttpStatus(): ?int
     {
-        return $this->httpStatus;
+        // `?? null`: an exception serialized by 0.17.2, which had no such
+        // property, unserializes without running the constructor.
+        return $this->httpStatus ?? null;
     }
 
     /** That response's body, exactly as received; null when getHttpStatus() is. */
     public function getResponseBody(): ?string
     {
-        return $this->responseBody;
+        return $this->responseBody ?? null;
     }
 }
