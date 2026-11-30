@@ -852,6 +852,7 @@ final class GeminaClientTest extends TestCase
         self::assertInstanceOf(ApiException::class, $error);
         self::assertSame(422, $error->getCode());
         self::assertSame($body, $error->getResponseBody());
+        self::assertSame(['application/json'], $error->getResponseHeaders()['Content-Type']);
         // Regression: the typed validation error the generated call attaches was missing.
         self::assertInstanceOf(HTTPValidationError::class, $error->getResponseObject());
         self::assertSame('bad', $error->getResponseObject()->getDetail()[0]->getMsg());
