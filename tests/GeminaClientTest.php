@@ -1157,6 +1157,7 @@ final class GeminaClientTest extends TestCase
     {
         self::assertCount(1, $this->httpHistory);
         $request = $this->httpHistory[0]['request'];
+        self::assertSame('POST', $request->getMethod());
         self::assertSame('https://api.example.invalid/api/v1/documents/requests/web', (string) $request->getUri());
         self::assertSame('application/json', $request->getHeaderLine('Content-Type'));
 

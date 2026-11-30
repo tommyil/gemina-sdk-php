@@ -201,7 +201,9 @@ class GeminaClient
      * Send a request built by a generated ...Request() method, for example
      * $client->documents()->getDocumentProcessingResultByCorrelationIdRequest($id),
      * and return the response exactly as the API sent it, whatever its
-     * status. The typed models can't give the body back unchanged: an empty
+     * status. Its body is the text the API sent: a gzip content coding is
+     * decoded, as for a generated call, so the JSON can be read and printed
+     * as is. The typed models can't give the body back unchanged: an empty
      * object reads back as an empty array, and a number too big for an int as
      * a float.
      *

@@ -122,6 +122,31 @@ final class MultipartWireTest extends TestCase
         $this->assertFilePart('scan.hif', 'image/heic');
     }
 
+    /** @return array<string, array{string, string}> */
+    public static function extensionsOnlyTheSdkTableTypes(): array
+    {
+        return [
+            'heif' => ['scan.heif', 'image/heif'],
+            'avif' => ['scan.avif', 'image/avif'],
+        ];
+    }
+
+    /**
+     * Guard: PSR-7 1.x has no type for ".heif" or ".avif", so on that job
+     * only the SDK's table types these parts.
+     */
+    #[DataProvider('extensionsOnlyTheSdkTableTypes')]
+    public function testHeifAndAvifAreTypedFromTheSdkTable(string $name, string $type): void
+    {
+        $file = $this->dir . '/' . $name;
+        copy($this->dir . '/blob123', $file);
+
+        $client = $this->client(200, self::TERMINAL_RESULT);
+        $client->processDocument($file, ['invoice_headers']);
+
+        $this->assertFilePart($name, $type);
+    }
+
     /** New: submitDocument sends processDocument's file part, ".hif" as image/heic. */
     public function testHifThroughSubmitDocumentIsSentAsImageHeic(): void
     {
