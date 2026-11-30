@@ -54,7 +54,7 @@ final class UploadPart
         // "./0" back into "0".
         $fields = ['filename' => $name === '0' ? './0' : $name];
 
-        $type = self::MEDIA_TYPES[strtolower(pathinfo($name, PATHINFO_EXTENSION))] ?? null;
+        $type = self::MEDIA_TYPES[Ascii::toLower(pathinfo($name, PATHINFO_EXTENSION))] ?? null;
         if ($type !== null) {
             $fields['headers'] = ['Content-Type' => $type];
         }

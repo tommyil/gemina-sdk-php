@@ -129,9 +129,7 @@ final class GeminaWebhooks
     {
         $values = [];
         foreach ($headers as $key => $value) {
-            // ASCII case only. Before PHP 8.2 strtolower() follows the locale: under a
-            // single-byte Turkish locale it does not turn "I" into "i".
-            if (strtr((string) $key, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz') !== $name || $value === null) {
+            if (Ascii::toLower((string) $key) !== $name || $value === null) {
                 continue;
             }
             foreach (is_array($value) ? $value : [$value] as $item) {

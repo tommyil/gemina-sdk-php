@@ -6,6 +6,7 @@ namespace Gemina\Sdk\Tests;
 
 use Gemina\Sdk\Api\TemplatesApi;
 use Gemina\Sdk\GeminaClient;
+use Gemina\Sdk\Model\GenerateTemplateFromUrlInDTO;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -153,6 +154,29 @@ final class MultipartWireTest extends TestCase
     }
 
     /**
+     * Defect: before PHP 8.2, strtolower() follows LC_CTYPE, and under a
+     * single-byte Turkish locale "HIF" lower-cases to "hıf" with a dotless
+     * ı. The part type lookup then missed, and Guzzle has no type for .hif.
+     */
+    #[DataProvider('uploadsByPath')]
+    public function testUppercaseHifIsHeicUnderASingleByteTurkishLocale(callable $upload, string $responseBody): void
+    {
+        $file = $this->symlink('SCAN.HIF');
+
+        $previous = setlocale(LC_CTYPE, '0');
+        if (setlocale(LC_CTYPE, 'tr_TR.ISO-8859-9', 'tr_TR.ISO8859-9') === false) {
+            $this->markTestSkipped('the tr_TR.ISO-8859-9 locale is not installed here');
+        }
+        try {
+            $upload($this->client(200, $responseBody), $file);
+        } finally {
+            setlocale(LC_CTYPE, $previous);
+        }
+
+        $this->assertFilePart('SCAN.HIF', 'image/heic');
+    }
+
+    /**
      * Defect: Guzzle reads the filename "0" as missing and falls back to the
      * stream's URI, the resolved path, so a link named "0" went out under its
      * target's name.
@@ -233,6 +257,19 @@ final class MultipartWireTest extends TestCase
             'generateTemplateFromUrlQueued', 'generateTemplateFromUrlQueuedAsync',
         ] as $method) {
             self::assertTrue(method_exists($api, $method), $method);
+        }
+
+        // Each name reaches its own endpoint: swapping a pair in config/php.json
+        // would leave every method present but queue the synchronous call.
+        $file = new \SplFileObject($this->dir . '/blob123', 'rb');
+        $url = new GenerateTemplateFromUrlInDTO(['url' => 'https://example.com/invoice.pdf']);
+        foreach ([
+            '/api/v1/templates/generate' => $api->generateTemplateRequest($file),
+            '/api/v1/templates/generate/requests' => $api->generateTemplateQueuedRequest($file),
+            '/api/v1/templates/generate/web' => $api->generateTemplateFromUrlRequest($url),
+            '/api/v1/templates/generate/requests/web' => $api->generateTemplateFromUrlQueuedRequest($url),
+        ] as $path => $request) {
+            self::assertSame($path, $request->getUri()->getPath());
         }
     }
 
