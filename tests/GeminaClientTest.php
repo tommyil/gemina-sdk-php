@@ -1086,6 +1086,70 @@ final class GeminaClientTest extends TestCase
     }
 
     // ------------------------------------------------------------------
+    // processDocument's failed submit reads like submitDocument's (0.19.0)
+    // ------------------------------------------------------------------
+
+    /**
+     * Regression: processDocument read its failed submit through the result
+     * model alone, so the processing error lost the response (status, body)
+     * and the native ApiException.
+     */
+    #[DataProvider('submitRoutes')]
+    public function testProcessDocument409WithDataAndMetaNullRaisesTheProcessingErrorWithItsResponse(bool $url): void
+    {
+        $body = self::failedEnvelope('CONFLICT_ERROR', 'extraction types do not match the guide', null);
+        $documents = $url ? null : $this->mockDocuments();
+        $client = $this->client($documents, submitResponses: [self::json(409, $body)]);
+
+        try {
+            $client->processDocument($url ? new UrlSource(self::SAMPLE_URL) : $this->tempInvoicePath(), ['invoice_headers']);
+            self::fail('Expected GeminaProcessingException');
+        } catch (GeminaProcessingException $e) {
+            self::assertSame(409, $e->getHttpStatus());
+            self::assertSame($body, $e->getResponseBody());
+            self::assertNull($e->getResult()->getMeta()->getCorrelationId());
+            self::assertSame(
+                [['error_code' => 'CONFLICT_ERROR', 'description' => 'extraction types do not match the guide']],
+                $e->getResult()->getErrors(),
+            );
+            $native = $e->getPrevious();
+            self::assertInstanceOf(ApiException::class, $native);
+            self::assertSame(409, $native->getCode());
+            self::assertSame($body, $native->getResponseBody());
+        }
+        self::assertCount(1, $this->httpHistory);
+        self::assertSame([], $this->sleeps);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function failedBodiesThatAreNotTheEnvelope(): array
+    {
+        return [
+            'errors is an object' => ['{"status":"failed","data":null,"meta":null,"errors":{}}'],
+            'errors holds strings' => ['{"status":"failed","data":null,"meta":{"correlationId":"corr-123"},"errors":["upstream unavailable"]}'],
+        ];
+    }
+
+    /**
+     * A failed body whose errors is not a list of objects is not the API's
+     * envelope: submitDocument keeps the ApiException for it, and so does
+     * processDocument.
+     */
+    #[DataProvider('failedBodiesThatAreNotTheEnvelope')]
+    public function testProcessDocumentFailedSubmitWithoutAnErrorsListOfObjectsKeepsTheApiException(string $body): void
+    {
+        $client = $this->client($this->mockDocuments(), submitResponses: [self::json(500, $body)]);
+
+        try {
+            $client->processDocument($this->tempInvoicePath(), ['invoice_headers']);
+            self::fail('Expected ApiException');
+        } catch (ApiException $e) {
+            self::assertSame(500, $e->getCode());
+            self::assertSame($body, $e->getResponseBody());
+        }
+    }
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
 

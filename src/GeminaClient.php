@@ -281,8 +281,13 @@ class GeminaClient
      *            to a generated unique ID.
      *
      * @throws GeminaException           Malformed server response / bad input.
-     * @throws GeminaProcessingException Terminal "failed" status (including
-     *                                   failed results the API reports as HTTP 500).
+     * @throws GeminaProcessingException Terminal "failed" status: the API's
+     *                                   failed envelope on the submit, whatever
+     *                                   its HTTP status (with getHttpStatus(),
+     *                                   getResponseBody() and the ApiException as
+     *                                   getPrevious(), as submitDocument()
+     *                                   raises it), or a failed result while
+     *                                   polling (usually served as HTTP 500).
      * @throws GeminaTimeoutException    Polling deadline exceeded.
      * @throws ApiException              Transport/HTTP errors pass through unwrapped.
      *                                   Submit errors are never retried; transient
@@ -302,7 +307,8 @@ class GeminaClient
         try {
             $result = $this->submit($source, $extractionTypes, $options);
         } catch (ApiException $e) {
-            throw $this->failedResultException($e) ?? $e;
+            $body = $e->getResponseBody();
+            throw (is_string($body) ? $this->failedEnvelopeException($e->getCode(), $body, $e) : null) ?? $e;
         }
 
         if ($this->isTerminal($result)) {
@@ -818,11 +824,12 @@ class GeminaClient
      * JSON object with status "failed" and an errors list of JSON objects,
      * sent with any HTTP status and with meta null or not. Its result is read
      * from a copy in which a missing data is null and a missing or null meta
-     * is {}; the error keeps the body as received. A copy the result model
-     * still rejects gives the malformed-response GeminaException instead.
-     * Null for any other body.
+     * is {}; the error keeps the body as received, and $previous (the
+     * ApiException processDocument()'s submit raised for it). A copy the
+     * result model still rejects gives the malformed-response GeminaException
+     * instead. Null for any other body.
      */
-    private function failedEnvelopeException(int $status, string $content): ?GeminaException
+    private function failedEnvelopeException(int $status, string $content, ?\Throwable $previous = null): ?GeminaException
     {
         $envelope = $this->decodeObject($content);
         if ($envelope === null || !$this->saysFailed($envelope) || !$this->isListOfObjects($envelope->errors ?? null)) {
@@ -843,7 +850,7 @@ class GeminaClient
             return $this->malformed('the result model can\'t read the failed submit response', $status, $content, $modelRejected);
         }
 
-        return new GeminaProcessingException($result, null, $status, $content);
+        return new GeminaProcessingException($result, null, $status, $content, $previous);
     }
 
     /**
