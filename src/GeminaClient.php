@@ -69,6 +69,8 @@ class GeminaClient
     private const DEFAULT_MAX_INTERVAL_SECONDS = 15.0;
     private const BACKOFF_MULTIPLIER = 1.5;
     private const MAX_CONSECUTIVE_POLL_FAILURES = 3;
+    /** The error code of the poll's 404 for a correlation that is missing or not the caller's. */
+    private const CORRELATION_NOT_FOUND = 'CORRELATION_NOT_FOUND_ERROR';
     /**
      * Guzzle's curl handler sets its timeout in whole milliseconds, and reads
      * 0 as no timeout at all: a budget under 1 ms is sent as 1 ms.
@@ -324,7 +326,10 @@ class GeminaClient
      *                                   Submit errors are never retried; transient
      *                                   poll errors are retried on the backoff
      *                                   schedule and rethrown unchanged after 3
-     *                                   consecutive failures.
+     *                                   consecutive failures. The poll's 404 for a
+     *                                   correlation that is missing or not this API
+     *                                   key's (error code CORRELATION_NOT_FOUND_ERROR)
+     *                                   is rethrown at once.
      */
     public function processDocument(
         string|\SplFileObject|UrlSource $source,
@@ -446,7 +451,10 @@ class GeminaClient
      * @throws GeminaProcessingException Terminal "failed" status.
      * @throws GeminaTimeoutException    Polling deadline exceeded.
      * @throws ApiException              A poll error, after 3 consecutive
-     *                                   ones, rethrown unchanged.
+     *                                   ones, rethrown unchanged; the 404 for a
+     *                                   correlation that is missing or not this
+     *                                   API key's (error code
+     *                                   CORRELATION_NOT_FOUND_ERROR) at once.
      */
     public function waitForProcessingResult(string $correlationId, array $options = []): DocumentProcessingResultOutDTO
     {
@@ -660,15 +668,20 @@ class GeminaClient
                             [404 => FoundationDTO::class, 422 => HTTPValidationError::class],
                         ));
                 } catch (ApiException $e) {
-                    // A terminal failed result served as an HTTP error is not
-                    // transient: the processing error leaves the loop at once.
-                    throw $this->failedResultException($e) ?? $e;
+                    // The lookup failure stays the HTTP error, which ends the
+                    // loop at once. A terminal failed result served as an HTTP
+                    // error is not transient either: the processing error
+                    // leaves the loop at once.
+                    throw $this->isLookupFailure($e) ? $e : ($this->failedResultException($e) ?? $e);
                 }
             },
             fn (DocumentProcessingResultOutDTO $result): bool => $this->isTerminal($result),
             fn (?DocumentProcessingResultOutDTO $last): GeminaTimeoutException => new GeminaTimeoutException($correlationId, $last),
             $initialResult,
             $options,
+            // A closure, not $this->isLookupFailure(...): PHP 8.1 segfaults on
+            // that first-class callable here (the full suite exits 139).
+            fn (ApiException $e): bool => $this->isLookupFailure($e),
         ));
     }
 
@@ -691,8 +704,9 @@ class GeminaClient
      * already accepted; a load-balancer blip must not orphan it): polling
      * continues on the same schedule, and after MAX_CONSECUTIVE_POLL_FAILURES
      * in a row the last one is rethrown unchanged, unless the deadline passed
-     * during that attempt, which is the timeout. Anything else $poll or
-     * $isDone throws leaves the loop at once.
+     * during that attempt, which is the timeout. An ApiException
+     * $isFinalFailure accepts is rethrown at once, unchanged, even past the
+     * deadline. Anything else $poll or $isDone throws leaves the loop at once.
      *
      * @template T of object
      * @param callable(float): T $poll called with the seconds left before the deadline
@@ -700,6 +714,7 @@ class GeminaClient
      * @param callable(?T): GeminaException $timeoutError
      * @param ?T $last
      * @param array<string, mixed> $options
+     * @param ?callable(ApiException): bool $isFinalFailure
      * @return T
      */
     private function pollUntil(
@@ -708,6 +723,7 @@ class GeminaClient
         callable $timeoutError,
         ?object $last,
         array $options,
+        ?callable $isFinalFailure = null,
     ): object {
         $timeoutSeconds = (float) ($options['timeoutSeconds'] ?? self::DEFAULT_TIMEOUT_SECONDS);
         $initialIntervalSeconds = (float) ($options['initialIntervalSeconds'] ?? self::DEFAULT_INITIAL_INTERVAL_SECONDS);
@@ -749,6 +765,9 @@ class GeminaClient
                 $last = $poll($remaining);
                 $consecutivePollFailures = 0;
             } catch (ApiException $e) {
+                if ($isFinalFailure !== null && $isFinalFailure($e)) {
+                    throw $e;
+                }
                 // A request cut off by the budget ends as the timeout.
                 if ($remainingSeconds() <= 0) {
                     throw $timeoutError($last);
@@ -841,14 +860,15 @@ class GeminaClient
      */
     private function queryMeta(mixed $response): QueryMetaDTO
     {
-        if (!$response instanceof RetrievalQueryOutDTO) {
+        // A body of JSON null reads as null: a response without a meta too.
+        if ($response !== null && !$response instanceof RetrievalQueryOutDTO) {
             throw new GeminaException(sprintf(
                 'Unexpected response type from the retrieval query: %s',
                 get_debug_type($response),
             ));
         }
         // Required by the spec, but the deserializer leaves a missing meta null.
-        $meta = $response->getMeta();
+        $meta = $response?->getMeta();
         if ($meta === null) {
             throw new GeminaException('Malformed server response: the retrieval query response has no meta.');
         }
@@ -1114,6 +1134,29 @@ class GeminaClient
         }
 
         return new GeminaProcessingException($result);
+    }
+
+    /**
+     * The poll's 404 for a correlation that is missing or not this API key's
+     * (contract §2 step 4a): a JSON object whose errors list holds a
+     * CORRELATION_NOT_FOUND_ERROR. Its body also says "failed" with a meta
+     * object, so it is recognised before the failed result is. Any other 404
+     * (a failed result replayed with its own status, a proxy's) is not it.
+     */
+    private function isLookupFailure(ApiException $e): bool
+    {
+        $body = $e->getResponseBody();
+        $decoded = $e->getCode() === 404 && is_string($body) ? $this->decodeObject($body) : null;
+        if ($decoded === null || !$this->isListOfObjects($decoded->errors ?? null)) {
+            return false;
+        }
+        foreach ($decoded->errors as $error) {
+            if (($error->error_code ?? null) === self::CORRELATION_NOT_FOUND) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

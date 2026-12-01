@@ -1905,6 +1905,101 @@ final class GeminaClientTest extends TestCase
         self::assertCount(3, $this->httpHistory);
     }
 
+    // ------------------------------------------------------------------
+    // The lookup failure (round 2, S1): the poll's 404 for a correlation
+    // that is missing or not the caller's is the native HTTP error, at once
+    // ------------------------------------------------------------------
+
+    /** The API's 404 for an unknown correlation, as production sends it (no detail). */
+    private const LOOKUP_404_BODY = '{"status":"failed","meta":{"externalId":null,"correlationId":"' . self::CORRELATION_ID
+        . '","userId":null},"data":null,"errors":[{"error_code":"CORRELATION_NOT_FOUND_ERROR",'
+        . '"description":"Unable to locate the requested correlation."}],'
+        . '"servedAt":"2026-12-02T10:00:00.000000","servedAtTimestamp":1796205600.0}';
+
+    /** The lookup 404 itself: the ApiException the poll built, not the processing error. */
+    private static function assertLookup404(\Throwable $outcome): void
+    {
+        self::assertSame(ApiException::class, get_class($outcome));
+        self::assertSame([404, self::LOOKUP_404_BODY], [$outcome->getCode(), $outcome->getResponseBody()]);
+    }
+
+    public function testWaitForProcessingResultRaisesTheLookup404AtOnce(): void
+    {
+        $client = $this->client(null, submitResponses: [
+            self::json(404, self::LOOKUP_404_BODY),
+            self::json(200, $this->resultJson('success')),
+        ]);
+
+        try {
+            $client->waitForProcessingResult(self::CORRELATION_ID);
+            self::fail('Expected ApiException');
+        } catch (\Throwable $e) {
+            self::assertLookup404($e);
+        }
+        self::assertCount(1, $this->httpHistory, 'one poll; the queued success is never fetched');
+    }
+
+    public function testProcessDocumentRaisesTheLookup404OnItsFirstPollAtOnce(): void
+    {
+        $client = $this->client(null, submitResponses: [
+            self::json(202, self::ACCEPTED_BODY),
+            self::json(404, self::LOOKUP_404_BODY),
+            self::json(200, $this->resultJson('success')),
+        ]);
+
+        try {
+            $client->processDocument(new UrlSource(self::SAMPLE_URL), ['invoice_headers']);
+            self::fail('Expected ApiException');
+        } catch (\Throwable $e) {
+            self::assertLookup404($e);
+        }
+        self::assertCount(2, $this->httpHistory, 'the submit and one poll');
+    }
+
+    /** It is the lookup error even when it arrives after the deadline, not the timeout. */
+    public function testTheLookup404ThatEndsAfterTheDeadlineIsStillTheLookup404(): void
+    {
+        $client = $this->client(null, submitResponses: [
+            static function (): Response {
+                usleep(400_000);
+
+                return self::json(404, self::LOOKUP_404_BODY);
+            },
+        ]);
+
+        try {
+            $client->waitForProcessingResult(self::CORRELATION_ID, ['timeoutSeconds' => 0.3, 'initialIntervalSeconds' => 0.01]);
+            self::fail('Expected ApiException');
+        } catch (\Throwable $e) {
+            self::assertLookup404($e);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // A readiness query answered 200 with no meta (round 2, S2)
+    // ------------------------------------------------------------------
+
+    /** @return array<string, array{string}> */
+    public static function readinessBodiesWithoutMeta(): array
+    {
+        return ['no meta key' => ['{"items":[]}'], 'JSON null' => ['null']];
+    }
+
+    #[DataProvider('readinessBodiesWithoutMeta')]
+    public function testAReadinessQueryAnswered200WithoutMetaIsMalformedAfterOneQuery(string $body): void
+    {
+        $client = $this->client(null, submitResponses: [self::json(200, $body), self::queryReply('ready')]);
+
+        try {
+            $client->waitForIndexingReady('inv-42', 'user-7');
+            self::fail('Expected GeminaException');
+        } catch (\Throwable $e) {
+            self::assertSame(GeminaException::class, get_class($e));
+            self::assertSame('Malformed server response: the retrieval query response has no meta.', $e->getMessage());
+        }
+        self::assertCount(1, $this->httpHistory);
+    }
+
     /** The facade's own poll is bounded by the budget left, as the readiness query is. */
     public function testThePollIsBoundedByTheBudgetLeft(): void
     {
