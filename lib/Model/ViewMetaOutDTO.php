@@ -484,7 +484,7 @@ class ViewMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets sort_method
      *
-     * @return \Gemina\Sdk\Model\SortMethodModel
+     * @return string|null
      */
     public function getSortMethod()
     {
@@ -494,7 +494,7 @@ class ViewMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Sets sort_method
      *
-     * @param \Gemina\Sdk\Model\SortMethodModel $sort_method sort_method
+     * @param string $sort_method sort_method
      *
      * @return self
      */

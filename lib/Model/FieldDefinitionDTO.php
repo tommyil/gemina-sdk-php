@@ -411,7 +411,7 @@ class FieldDefinitionDTO implements ModelInterface, ArrayAccess, \JsonSerializab
     /**
      * Gets type
      *
-     * @return \Gemina\Sdk\Model\FieldType
+     * @return string|null
      */
     public function getType()
     {
@@ -421,7 +421,7 @@ class FieldDefinitionDTO implements ModelInterface, ArrayAccess, \JsonSerializab
     /**
      * Sets type
      *
-     * @param \Gemina\Sdk\Model\FieldType $type type
+     * @param string $type type
      *
      * @return self
      */

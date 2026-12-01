@@ -613,7 +613,7 @@ class WebDocumentUploadInDTO implements ModelInterface, ArrayAccess, \JsonSerial
     /**
      * Gets extraction_types
      *
-     * @return \Gemina\Sdk\Model\UploadExtractionTypeEnum[]
+     * @return string[]
      */
     public function getExtractionTypes()
     {
@@ -623,7 +623,7 @@ class WebDocumentUploadInDTO implements ModelInterface, ArrayAccess, \JsonSerial
     /**
      * Sets extraction_types
      *
-     * @param \Gemina\Sdk\Model\UploadExtractionTypeEnum[] $extraction_types Target extractions to perform on the document
+     * @param string[] $extraction_types Target extractions to perform on the document
      *
      * @return self
      */
@@ -674,7 +674,7 @@ class WebDocumentUploadInDTO implements ModelInterface, ArrayAccess, \JsonSerial
     /**
      * Gets model_type
      *
-     * @return \Gemina\Sdk\Model\ModelType|null
+     * @return string|null
      */
     public function getModelType()
     {
@@ -684,7 +684,7 @@ class WebDocumentUploadInDTO implements ModelInterface, ArrayAccess, \JsonSerial
     /**
      * Sets model_type
      *
-     * @param \Gemina\Sdk\Model\ModelType|null $model_type The model type to use for the document
+     * @param string|null $model_type The model type to use for the document
      *
      * @return self
      */

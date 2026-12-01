@@ -427,7 +427,7 @@ class ExtractionViewOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets status
      *
-     * @return \Gemina\Sdk\Model\ResponseStatus
+     * @return string|null
      */
     public function getStatus()
     {
@@ -437,7 +437,7 @@ class ExtractionViewOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Sets status
      *
-     * @param \Gemina\Sdk\Model\ResponseStatus $status status
+     * @param string $status status
      *
      * @return self
      */

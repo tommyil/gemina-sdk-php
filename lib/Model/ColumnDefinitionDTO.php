@@ -336,7 +336,7 @@ class ColumnDefinitionDTO implements ModelInterface, ArrayAccess, \JsonSerializa
     /**
      * Gets type
      *
-     * @return \Gemina\Sdk\Model\FieldType
+     * @return string|null
      */
     public function getType()
     {
@@ -346,7 +346,7 @@ class ColumnDefinitionDTO implements ModelInterface, ArrayAccess, \JsonSerializa
     /**
      * Sets type
      *
-     * @param \Gemina\Sdk\Model\FieldType $type type
+     * @param string $type type
      *
      * @return self
      */

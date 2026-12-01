@@ -685,7 +685,7 @@ class ExtractionViewMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSeri
     /**
      * Gets extraction_type
      *
-     * @return \Gemina\Sdk\Model\ExtractionTypeModel
+     * @return string|null
      */
     public function getExtractionType()
     {
@@ -695,7 +695,7 @@ class ExtractionViewMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSeri
     /**
      * Sets extraction_type
      *
-     * @param \Gemina\Sdk\Model\ExtractionTypeModel $extraction_type extraction_type
+     * @param string $extraction_type extraction_type
      *
      * @return self
      */
@@ -773,7 +773,7 @@ class ExtractionViewMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSeri
     /**
      * Gets meter
      *
-     * @return \Gemina\Sdk\Model\CreditMeter|null
+     * @return string|null
      */
     public function getMeter()
     {
@@ -783,7 +783,7 @@ class ExtractionViewMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSeri
     /**
      * Sets meter
      *
-     * @param \Gemina\Sdk\Model\CreditMeter|null $meter Which credit pool paid for the extraction. 'filetag_credits' for FileTag extractions, 'processing_credits' for subscription / trial / enterprise extractions. None when cost lookup was skipped.
+     * @param string|null $meter Which credit pool paid for the extraction. 'filetag_credits' for FileTag extractions, 'processing_credits' for subscription / trial / enterprise extractions. None when cost lookup was skipped.
      *
      * @return self
      */
@@ -807,7 +807,7 @@ class ExtractionViewMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSeri
     /**
      * Gets model_type
      *
-     * @return \Gemina\Sdk\Model\ModelType
+     * @return string|null
      */
     public function getModelType()
     {
@@ -817,7 +817,7 @@ class ExtractionViewMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSeri
     /**
      * Sets model_type
      *
-     * @param \Gemina\Sdk\Model\ModelType $model_type model_type
+     * @param string $model_type model_type
      *
      * @return self
      */
@@ -868,7 +868,7 @@ class ExtractionViewMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSeri
     /**
      * Gets processing_status
      *
-     * @return \Gemina\Sdk\Model\ResponseStatus
+     * @return string|null
      */
     public function getProcessingStatus()
     {
@@ -878,7 +878,7 @@ class ExtractionViewMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSeri
     /**
      * Sets processing_status
      *
-     * @param \Gemina\Sdk\Model\ResponseStatus $processing_status processing_status
+     * @param string $processing_status processing_status
      *
      * @return self
      */
@@ -956,7 +956,7 @@ class ExtractionViewMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSeri
     /**
      * Gets purge_reason
      *
-     * @return \Gemina\Sdk\Model\PurgeReasonModel|null
+     * @return string|null
      */
     public function getPurgeReason()
     {
@@ -966,7 +966,7 @@ class ExtractionViewMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSeri
     /**
      * Sets purge_reason
      *
-     * @param \Gemina\Sdk\Model\PurgeReasonModel|null $purge_reason purge_reason
+     * @param string|null $purge_reason purge_reason
      *
      * @return self
      */

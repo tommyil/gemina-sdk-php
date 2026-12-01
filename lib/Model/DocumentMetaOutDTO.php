@@ -496,7 +496,7 @@ class DocumentMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSerializab
     /**
      * Gets document_file_type
      *
-     * @return \Gemina\Sdk\Model\DocumentFileTypeModel|null
+     * @return string|null
      */
     public function getDocumentFileType()
     {
@@ -506,7 +506,7 @@ class DocumentMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSerializab
     /**
      * Sets document_file_type
      *
-     * @param \Gemina\Sdk\Model\DocumentFileTypeModel|null $document_file_type document_file_type
+     * @param string|null $document_file_type document_file_type
      *
      * @return self
      */
@@ -918,7 +918,7 @@ class DocumentMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSerializab
     /**
      * Gets storage_location
      *
-     * @return \Gemina\Sdk\Model\DataCenterRegionModel|null
+     * @return string|null
      */
     public function getStorageLocation()
     {
@@ -928,7 +928,7 @@ class DocumentMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSerializab
     /**
      * Sets storage_location
      *
-     * @param \Gemina\Sdk\Model\DataCenterRegionModel|null $storage_location storage_location
+     * @param string|null $storage_location storage_location
      *
      * @return self
      */

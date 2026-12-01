@@ -545,7 +545,7 @@ class ExtractionCostOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets meter
      *
-     * @return \Gemina\Sdk\Model\CreditMeter|null
+     * @return string|null
      */
     public function getMeter()
     {
@@ -555,7 +555,7 @@ class ExtractionCostOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Sets meter
      *
-     * @param \Gemina\Sdk\Model\CreditMeter|null $meter Which pool paid: 'filetag_credits' for FileTag, 'processing_credits' for subscription / trial / enterprise.
+     * @param string|null $meter Which pool paid: 'filetag_credits' for FileTag, 'processing_credits' for subscription / trial / enterprise.
      *
      * @return self
      */
@@ -579,7 +579,7 @@ class ExtractionCostOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets state
      *
-     * @return \Gemina\Sdk\Model\ExtractionCostStateModel
+     * @return string|null
      */
     public function getState()
     {
@@ -589,7 +589,7 @@ class ExtractionCostOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Sets state
      *
-     * @param \Gemina\Sdk\Model\ExtractionCostStateModel $state 'settled' -- the charge is on record and this number is final. 'pending' -- billing has not run yet; retry. 'not_charged' -- billing finished and no charge exists; this never resolves, so do not poll it.
+     * @param string $state 'settled' -- the charge is on record and this number is final. 'pending' -- billing has not run yet; retry. 'not_charged' -- billing finished and no charge exists; this never resolves, so do not poll it.
      *
      * @return self
      */

@@ -564,7 +564,7 @@ class DocumentAddExtractionsOutDTO implements ModelInterface, ArrayAccess, \Json
     /**
      * Gets status
      *
-     * @return \Gemina\Sdk\Model\ResponseStatus
+     * @return string|null
      */
     public function getStatus()
     {
@@ -574,7 +574,7 @@ class DocumentAddExtractionsOutDTO implements ModelInterface, ArrayAccess, \Json
     /**
      * Sets status
      *
-     * @param \Gemina\Sdk\Model\ResponseStatus $status status
+     * @param string $status status
      *
      * @return self
      */

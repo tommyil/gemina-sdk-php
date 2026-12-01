@@ -560,7 +560,7 @@ class CreditTransactionOutDTO implements ModelInterface, ArrayAccess, \JsonSeria
     /**
      * Gets meter
      *
-     * @return \Gemina\Sdk\Model\CreditMeter
+     * @return string|null
      */
     public function getMeter()
     {
@@ -570,7 +570,7 @@ class CreditTransactionOutDTO implements ModelInterface, ArrayAccess, \JsonSeria
     /**
      * Sets meter
      *
-     * @param \Gemina\Sdk\Model\CreditMeter $meter meter
+     * @param string $meter meter
      *
      * @return self
      */
@@ -689,7 +689,7 @@ class CreditTransactionOutDTO implements ModelInterface, ArrayAccess, \JsonSeria
     /**
      * Gets type
      *
-     * @return \Gemina\Sdk\Model\CreditTransactionType
+     * @return string|null
      */
     public function getType()
     {
@@ -699,7 +699,7 @@ class CreditTransactionOutDTO implements ModelInterface, ArrayAccess, \JsonSeria
     /**
      * Sets type
      *
-     * @param \Gemina\Sdk\Model\CreditTransactionType $type type
+     * @param string $type type
      *
      * @return self
      */

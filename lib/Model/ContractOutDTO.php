@@ -978,7 +978,7 @@ class ContractOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets status
      *
-     * @return \Gemina\Sdk\Model\ContractStatus
+     * @return string|null
      */
     public function getStatus()
     {
@@ -988,7 +988,7 @@ class ContractOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Sets status
      *
-     * @param \Gemina\Sdk\Model\ContractStatus $status status
+     * @param string $status status
      *
      * @return self
      */

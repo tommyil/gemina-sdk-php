@@ -557,7 +557,7 @@ class ExtractionCostOutResultDTO implements ModelInterface, ArrayAccess, \JsonSe
     /**
      * Gets status
      *
-     * @return \Gemina\Sdk\Model\ResponseStatus
+     * @return string|null
      */
     public function getStatus()
     {
@@ -567,7 +567,7 @@ class ExtractionCostOutResultDTO implements ModelInterface, ArrayAccess, \JsonSe
     /**
      * Sets status
      *
-     * @param \Gemina\Sdk\Model\ResponseStatus $status status
+     * @param string $status status
      *
      * @return self
      */

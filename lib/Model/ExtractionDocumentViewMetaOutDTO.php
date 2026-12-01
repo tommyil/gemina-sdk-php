@@ -870,7 +870,7 @@ class ExtractionDocumentViewMetaOutDTO implements ModelInterface, ArrayAccess, \
     /**
      * Gets storage_location
      *
-     * @return \Gemina\Sdk\Model\DataCenterRegionModel|null
+     * @return string|null
      */
     public function getStorageLocation()
     {
@@ -880,7 +880,7 @@ class ExtractionDocumentViewMetaOutDTO implements ModelInterface, ArrayAccess, \
     /**
      * Sets storage_location
      *
-     * @param \Gemina\Sdk\Model\DataCenterRegionModel|null $storage_location storage_location
+     * @param string|null $storage_location storage_location
      *
      * @return self
      */

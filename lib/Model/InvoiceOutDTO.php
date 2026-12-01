@@ -597,7 +597,7 @@ class InvoiceOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets status
      *
-     * @return \Gemina\Sdk\Model\InvoiceStatus
+     * @return string|null
      */
     public function getStatus()
     {
@@ -607,7 +607,7 @@ class InvoiceOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Sets status
      *
-     * @param \Gemina\Sdk\Model\InvoiceStatus $status status
+     * @param string $status status
      *
      * @return self
      */
@@ -624,7 +624,7 @@ class InvoiceOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets type
      *
-     * @return \Gemina\Sdk\Model\InvoiceType
+     * @return string|null
      */
     public function getType()
     {
@@ -634,7 +634,7 @@ class InvoiceOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Sets type
      *
-     * @param \Gemina\Sdk\Model\InvoiceType $type type
+     * @param string $type type
      *
      * @return self
      */

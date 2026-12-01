@@ -508,7 +508,7 @@ class ExtractionMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets extraction_type
      *
-     * @return \Gemina\Sdk\Model\ExtractionTypeModel
+     * @return string|null
      */
     public function getExtractionType()
     {
@@ -518,7 +518,7 @@ class ExtractionMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Sets extraction_type
      *
-     * @param \Gemina\Sdk\Model\ExtractionTypeModel $extraction_type extraction_type
+     * @param string $extraction_type extraction_type
      *
      * @return self
      */
@@ -596,7 +596,7 @@ class ExtractionMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets model_type
      *
-     * @return \Gemina\Sdk\Model\ModelType
+     * @return string|null
      */
     public function getModelType()
     {
@@ -606,7 +606,7 @@ class ExtractionMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Sets model_type
      *
-     * @param \Gemina\Sdk\Model\ModelType $model_type model_type
+     * @param string $model_type model_type
      *
      * @return self
      */
@@ -718,7 +718,7 @@ class ExtractionMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets purge_reason
      *
-     * @return \Gemina\Sdk\Model\PurgeReasonModel|null
+     * @return string|null
      */
     public function getPurgeReason()
     {
@@ -728,7 +728,7 @@ class ExtractionMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Sets purge_reason
      *
-     * @param \Gemina\Sdk\Model\PurgeReasonModel|null $purge_reason purge_reason
+     * @param string|null $purge_reason purge_reason
      *
      * @return self
      */

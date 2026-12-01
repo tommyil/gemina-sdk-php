@@ -648,7 +648,7 @@ class TemplateOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets status
      *
-     * @return \Gemina\Sdk\Model\TemplateStatusModel
+     * @return string|null
      */
     public function getStatus()
     {
@@ -658,7 +658,7 @@ class TemplateOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Sets status
      *
-     * @param \Gemina\Sdk\Model\TemplateStatusModel $status status
+     * @param string $status status
      *
      * @return self
      */

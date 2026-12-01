@@ -458,7 +458,7 @@ class PlanCreditCostOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets feature_type
      *
-     * @return \Gemina\Sdk\Model\FeatureType
+     * @return string|null
      */
     public function getFeatureType()
     {
@@ -468,7 +468,7 @@ class PlanCreditCostOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Sets feature_type
      *
-     * @param \Gemina\Sdk\Model\FeatureType $feature_type feature_type
+     * @param string $feature_type feature_type
      *
      * @return self
      */
@@ -546,7 +546,7 @@ class PlanCreditCostOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets model_type
      *
-     * @return \Gemina\Sdk\Model\ModelType
+     * @return string|null
      */
     public function getModelType()
     {
@@ -556,7 +556,7 @@ class PlanCreditCostOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Sets model_type
      *
-     * @param \Gemina\Sdk\Model\ModelType $model_type model_type
+     * @param string $model_type model_type
      *
      * @return self
      */
@@ -573,7 +573,7 @@ class PlanCreditCostOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets operation_type
      *
-     * @return \Gemina\Sdk\Model\OperationType
+     * @return string|null
      */
     public function getOperationType()
     {
@@ -583,7 +583,7 @@ class PlanCreditCostOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Sets operation_type
      *
-     * @param \Gemina\Sdk\Model\OperationType $operation_type operation_type
+     * @param string $operation_type operation_type
      *
      * @return self
      */

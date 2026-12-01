@@ -1,0 +1,7 @@
+# Static analysis of the generated models' PHPDoc, through a probe of
+# ordinary caller code (tests/phpstan). Only the probe is analysed; lib/ and
+# src/ are read through Composer's autoloader.
+parameters:
+    level: 9
+    paths:
+        - tests/phpstan

@@ -952,7 +952,7 @@ class PlanDetailOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets max_data_retention_period
      *
-     * @return \Gemina\Sdk\Model\DataRetentionPeriodModel
+     * @return string|null
      */
     public function getMaxDataRetentionPeriod()
     {
@@ -962,7 +962,7 @@ class PlanDetailOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Sets max_data_retention_period
      *
-     * @param \Gemina\Sdk\Model\DataRetentionPeriodModel $max_data_retention_period max_data_retention_period
+     * @param string $max_data_retention_period max_data_retention_period
      *
      * @return self
      */
@@ -1263,7 +1263,7 @@ class PlanDetailOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets support_level
      *
-     * @return \Gemina\Sdk\Model\SupportLevel
+     * @return string|null
      */
     public function getSupportLevel()
     {
@@ -1273,7 +1273,7 @@ class PlanDetailOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Sets support_level
      *
-     * @param \Gemina\Sdk\Model\SupportLevel $support_level support_level
+     * @param string $support_level support_level
      *
      * @return self
      */

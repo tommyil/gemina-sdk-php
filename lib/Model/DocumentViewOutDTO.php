@@ -410,7 +410,7 @@ class DocumentViewOutDTO implements ModelInterface, ArrayAccess, \JsonSerializab
     /**
      * Gets status
      *
-     * @return \Gemina\Sdk\Model\ResponseStatus
+     * @return string|null
      */
     public function getStatus()
     {
@@ -420,7 +420,7 @@ class DocumentViewOutDTO implements ModelInterface, ArrayAccess, \JsonSerializab
     /**
      * Sets status
      *
-     * @param \Gemina\Sdk\Model\ResponseStatus $status status
+     * @param string $status status
      *
      * @return self
      */

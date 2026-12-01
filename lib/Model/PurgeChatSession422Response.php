@@ -567,7 +567,7 @@ class PurgeChatSession422Response implements ModelInterface, ArrayAccess, \JsonS
     /**
      * Gets status
      *
-     * @return \Gemina\Sdk\Model\ResponseStatus
+     * @return string|null
      */
     public function getStatus()
     {
@@ -577,7 +577,7 @@ class PurgeChatSession422Response implements ModelInterface, ArrayAccess, \JsonS
     /**
      * Sets status
      *
-     * @param \Gemina\Sdk\Model\ResponseStatus $status status
+     * @param string $status status
      *
      * @return self
      */

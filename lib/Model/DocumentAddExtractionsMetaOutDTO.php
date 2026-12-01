@@ -641,7 +641,7 @@ class DocumentAddExtractionsMetaOutDTO implements ModelInterface, ArrayAccess, \
     /**
      * Gets document_file_type
      *
-     * @return \Gemina\Sdk\Model\DocumentFileTypeModel|null
+     * @return string|null
      */
     public function getDocumentFileType()
     {
@@ -651,7 +651,7 @@ class DocumentAddExtractionsMetaOutDTO implements ModelInterface, ArrayAccess, \
     /**
      * Sets document_file_type
      *
-     * @param \Gemina\Sdk\Model\DocumentFileTypeModel|null $document_file_type document_file_type
+     * @param string|null $document_file_type document_file_type
      *
      * @return self
      */
@@ -1104,7 +1104,7 @@ class DocumentAddExtractionsMetaOutDTO implements ModelInterface, ArrayAccess, \
     /**
      * Gets processing_status
      *
-     * @return \Gemina\Sdk\Model\ResponseStatus|null
+     * @return string|null
      */
     public function getProcessingStatus()
     {
@@ -1114,7 +1114,7 @@ class DocumentAddExtractionsMetaOutDTO implements ModelInterface, ArrayAccess, \
     /**
      * Sets processing_status
      *
-     * @param \Gemina\Sdk\Model\ResponseStatus|null $processing_status processing_status
+     * @param string|null $processing_status processing_status
      *
      * @return self
      */
@@ -1138,7 +1138,7 @@ class DocumentAddExtractionsMetaOutDTO implements ModelInterface, ArrayAccess, \
     /**
      * Gets storage_location
      *
-     * @return \Gemina\Sdk\Model\DataCenterRegionModel|null
+     * @return string|null
      */
     public function getStorageLocation()
     {
@@ -1148,7 +1148,7 @@ class DocumentAddExtractionsMetaOutDTO implements ModelInterface, ArrayAccess, \
     /**
      * Sets storage_location
      *
-     * @param \Gemina\Sdk\Model\DataCenterRegionModel|null $storage_location storage_location
+     * @param string|null $storage_location storage_location
      *
      * @return self
      */

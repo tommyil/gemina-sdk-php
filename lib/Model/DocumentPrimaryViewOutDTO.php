@@ -492,7 +492,7 @@ class DocumentPrimaryViewOutDTO implements ModelInterface, ArrayAccess, \JsonSer
     /**
      * Gets status
      *
-     * @return \Gemina\Sdk\Model\ResponseStatus
+     * @return string|null
      */
     public function getStatus()
     {
@@ -502,7 +502,7 @@ class DocumentPrimaryViewOutDTO implements ModelInterface, ArrayAccess, \JsonSer
     /**
      * Sets status
      *
-     * @param \Gemina\Sdk\Model\ResponseStatus $status status
+     * @param string $status status
      *
      * @return self
      */

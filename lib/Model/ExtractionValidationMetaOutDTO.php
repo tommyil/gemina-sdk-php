@@ -491,7 +491,7 @@ class ExtractionValidationMetaOutDTO implements ModelInterface, ArrayAccess, \Js
     /**
      * Gets extraction_type
      *
-     * @return \Gemina\Sdk\Model\ExtractionTypeModel
+     * @return string|null
      */
     public function getExtractionType()
     {
@@ -501,7 +501,7 @@ class ExtractionValidationMetaOutDTO implements ModelInterface, ArrayAccess, \Js
     /**
      * Sets extraction_type
      *
-     * @param \Gemina\Sdk\Model\ExtractionTypeModel $extraction_type extraction_type
+     * @param string $extraction_type extraction_type
      *
      * @return self
      */
@@ -545,7 +545,7 @@ class ExtractionValidationMetaOutDTO implements ModelInterface, ArrayAccess, \Js
     /**
      * Gets model_type
      *
-     * @return \Gemina\Sdk\Model\ModelType
+     * @return string|null
      */
     public function getModelType()
     {
@@ -555,7 +555,7 @@ class ExtractionValidationMetaOutDTO implements ModelInterface, ArrayAccess, \Js
     /**
      * Sets model_type
      *
-     * @param \Gemina\Sdk\Model\ModelType $model_type model_type
+     * @param string $model_type model_type
      *
      * @return self
      */

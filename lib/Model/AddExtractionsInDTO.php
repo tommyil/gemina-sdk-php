@@ -410,7 +410,7 @@ class AddExtractionsInDTO implements ModelInterface, ArrayAccess, \JsonSerializa
     /**
      * Gets extraction_types
      *
-     * @return \Gemina\Sdk\Model\UploadExtractionTypeEnum[]
+     * @return string[]
      */
     public function getExtractionTypes()
     {
@@ -420,7 +420,7 @@ class AddExtractionsInDTO implements ModelInterface, ArrayAccess, \JsonSerializa
     /**
      * Sets extraction_types
      *
-     * @param \Gemina\Sdk\Model\UploadExtractionTypeEnum[] $extraction_types Extraction types to add to the existing document
+     * @param string[] $extraction_types Extraction types to add to the existing document
      *
      * @return self
      */
@@ -476,7 +476,7 @@ class AddExtractionsInDTO implements ModelInterface, ArrayAccess, \JsonSerializa
     /**
      * Gets model_type
      *
-     * @return \Gemina\Sdk\Model\ModelType|null
+     * @return string|null
      */
     public function getModelType()
     {
@@ -486,7 +486,7 @@ class AddExtractionsInDTO implements ModelInterface, ArrayAccess, \JsonSerializa
     /**
      * Sets model_type
      *
-     * @param \Gemina\Sdk\Model\ModelType|null $model_type Extraction model; defaults to the account's configured model
+     * @param string|null $model_type Extraction model; defaults to the account's configured model
      *
      * @return self
      */
