@@ -1150,6 +1150,265 @@ final class GeminaClientTest extends TestCase
     }
 
     // ------------------------------------------------------------------
+    // waitForProcessingResult (0.19.0)
+    // ------------------------------------------------------------------
+
+    public function testWaitForProcessingResultPollsTheSavedIdUntilSuccessWithoutSubmitting(): void
+    {
+        $documents = $this->mockDocuments();
+        $documents->expects(self::never())->method('createWebDocumentProcessingRequest');
+        $documents->expects(self::exactly(3))
+            ->method('getDocumentProcessingResultByCorrelationId')
+            ->with(self::CORRELATION_ID)
+            ->willReturnOnConsecutiveCalls(
+                $this->processingResult('pending'),
+                $this->processingResult('in_process'),
+                $this->processingResult('success'),
+            );
+        $client = $this->client($documents);
+
+        $result = $client->waitForProcessingResult(self::CORRELATION_ID);
+
+        self::assertSame('success', (string) $result->getStatus());
+        self::assertEqualsWithDelta([2.0, 3.0, 4.5], $this->sleeps, 1e-9);
+        self::assertSame([], $this->httpHistory);
+    }
+
+    public function testWaitForProcessingResultRaisesTheProcessingErrorForAFailedResultServedAs500(): void
+    {
+        $failedBody = $this->resultJson('failed');
+        $documents = $this->mockDocuments();
+        $documents->expects(self::once())
+            ->method('getDocumentProcessingResultByCorrelationId')
+            ->willThrowException(new ApiException('[500] Server error', 500, [], $failedBody));
+        $client = $this->client($documents);
+
+        $this->expectException(GeminaProcessingException::class);
+        $client->waitForProcessingResult(self::CORRELATION_ID);
+    }
+
+    public function testWaitForProcessingResultTimeoutCarriesTheIdAndTheLastPolledResult(): void
+    {
+        $documents = $this->mockDocuments();
+        $documents->method('getDocumentProcessingResultByCorrelationId')
+            ->willReturn($this->processingResult('in_process'));
+        $client = $this->client($documents);
+
+        try {
+            $client->waitForProcessingResult(self::CORRELATION_ID, ['timeoutSeconds' => 10.0]);
+            self::fail('Expected GeminaTimeoutException');
+        } catch (GeminaTimeoutException $e) {
+            self::assertSame(self::CORRELATION_ID, $e->getCorrelationId());
+            self::assertSame('in_process', (string) $e->getLastResult()?->getStatus());
+        }
+        self::assertEqualsWithDelta([2.0, 3.0, 4.5, 6.75], $this->sleeps, 1e-9);
+    }
+
+    public function testWaitForProcessingResultTimeoutBeforeAnyPollHasNoLastResult(): void
+    {
+        $documents = $this->mockDocuments();
+        $documents->expects(self::never())->method('getDocumentProcessingResultByCorrelationId');
+        $client = $this->client($documents);
+
+        try {
+            $client->waitForProcessingResult(self::CORRELATION_ID, ['timeoutSeconds' => 0.0]);
+            self::fail('Expected GeminaTimeoutException');
+        } catch (GeminaTimeoutException $e) {
+            self::assertSame(self::CORRELATION_ID, $e->getCorrelationId());
+            self::assertNull($e->getLastResult());
+        }
+    }
+
+    public function testWaitForProcessingResultRetriesTransientPollErrors(): void
+    {
+        $documents = $this->mockDocuments();
+        $documents->expects(self::exactly(3))
+            ->method('getDocumentProcessingResultByCorrelationId')
+            ->willReturnOnConsecutiveCalls(
+                self::throwException(new ApiException('[503] blip', 503, [], 'upstream connect error')),
+                self::throwException(new ApiException('[502] blip', 502, [], '')),
+                $this->processingResult('partial'),
+            );
+        $client = $this->client($documents);
+
+        self::assertSame('partial', (string) $client->waitForProcessingResult(self::CORRELATION_ID)->getStatus());
+    }
+
+    // ------------------------------------------------------------------
+    // waitForIndexingReady (0.19.0)
+    // ------------------------------------------------------------------
+
+    private const QUERY_URL = 'https://api.example.invalid/api/v1/retrieval/query';
+
+    private static function queryReply(?string $state): Response
+    {
+        $meta = ['mode' => 'structured', 'count' => 1, 'skip' => 0, 'limit' => 1];
+        if ($state !== null) {
+            $meta['indexingReady'] = $state === 'ready';
+            $meta['indexingState'] = $state;
+        }
+
+        return self::json(200, json_encode(['items' => [], 'meta' => $meta], JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * The JSON body of the request at $index, which must be a retrieval query.
+     * The generated model also sends skip, sortMethod and topK at the API's
+     * own defaults.
+     *
+     * @return array<string, mixed>
+     */
+    private function queryBody(int $index): array
+    {
+        $request = $this->httpHistory[$index]['request'];
+        self::assertSame('POST', $request->getMethod());
+        self::assertSame(self::QUERY_URL, (string) $request->getUri());
+
+        return json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    private function indexingError(callable $wait): \Gemina\Sdk\GeminaIndexingException
+    {
+        try {
+            $wait();
+        } catch (\Gemina\Sdk\GeminaIndexingException $e) {
+            return $e;
+        }
+        self::fail('Expected GeminaIndexingException');
+    }
+
+    public function testWaitForIndexingReadyQueriesTheExactScopeUntilReady(): void
+    {
+        $client = $this->client(null, submitResponses: [
+            self::queryReply('preparing'),
+            self::queryReply('preparing'),
+            self::queryReply('ready'),
+        ]);
+
+        $meta = $client->waitForIndexingReady('inv-42', 'user-7');
+
+        self::assertInstanceOf(\Gemina\Sdk\Model\QueryMetaDTO::class, $meta);
+        self::assertSame('ready', $meta->getIndexingState());
+        self::assertTrue($meta->getIndexingReady());
+        self::assertEqualsWithDelta([2.0, 3.0, 4.5], $this->sleeps, 1e-9);
+        self::assertCount(3, $this->httpHistory);
+        foreach ([0, 1, 2] as $index) {
+            self::assertSame(
+                ['filters' => ['endUserId' => 'user-7', 'externalId' => 'inv-42'], 'limit' => 1, 'mode' => 'structured', 'skip' => 0, 'sortMethod' => 'desc', 'topK' => 10],
+                $this->sortedKeys($this->queryBody($index)),
+            );
+        }
+    }
+
+    public function testWaitForIndexingReadyLeavesEndUserIdOutForAPinnedToken(): void
+    {
+        $client = $this->client(null, submitResponses: [self::queryReply('ready')]);
+
+        $client->waitForIndexingReady('inv-42');
+
+        self::assertSame(
+            ['filters' => ['externalId' => 'inv-42'], 'limit' => 1, 'mode' => 'structured', 'skip' => 0, 'sortMethod' => 'desc', 'topK' => 10],
+            $this->sortedKeys($this->queryBody(0)),
+        );
+    }
+
+    public function testWaitForIndexingReadyRaisesUnavailableAtOnce(): void
+    {
+        $client = $this->client(null, submitResponses: [self::queryReply('unavailable'), self::queryReply('ready')]);
+
+        $error = $this->indexingError(fn () => $client->waitForIndexingReady('inv-42', 'user-7'));
+
+        self::assertSame(\Gemina\Sdk\GeminaIndexingReason::UNAVAILABLE, $error->getReason());
+        self::assertSame('inv-42', $error->getExternalId());
+        self::assertSame('user-7', $error->getEndUserId());
+        self::assertSame('unavailable', $error->getLastMeta()?->getIndexingState());
+        self::assertStringContainsString('inv-42', $error->getMessage());
+        self::assertCount(1, $this->httpHistory);
+    }
+
+    public function testWaitForIndexingReadyWithoutAStateRaisesNoStateAtOnce(): void
+    {
+        $client = $this->client(null, submitResponses: [self::queryReply(null), self::queryReply('ready')]);
+
+        $error = $this->indexingError(fn () => $client->waitForIndexingReady('inv-42'));
+
+        self::assertSame(\Gemina\Sdk\GeminaIndexingReason::NO_STATE, $error->getReason());
+        self::assertNull($error->getEndUserId());
+        self::assertNotNull($error->getLastMeta());
+        self::assertStringContainsString('endUserId', $error->getMessage());
+        self::assertCount(1, $this->httpHistory);
+    }
+
+    public function testWaitForIndexingReadyWithAStateItDoesNotKnowRaisesUnknownStateAtOnce(): void
+    {
+        $client = $this->client(null, submitResponses: [self::queryReply('archived'), self::queryReply('ready')]);
+
+        $error = $this->indexingError(fn () => $client->waitForIndexingReady('inv-42', 'user-7'));
+
+        self::assertSame(\Gemina\Sdk\GeminaIndexingReason::UNKNOWN_STATE, $error->getReason());
+        self::assertCount(1, $this->httpHistory);
+    }
+
+    public function testWaitForIndexingReadyTimeoutNamesTheScopeAndKeepsTheLastMeta(): void
+    {
+        $client = $this->client(null, submitResponses: array_fill(0, 4, self::queryReply('preparing')));
+
+        $error = $this->indexingError(
+            fn () => $client->waitForIndexingReady('inv-42', 'user-7', ['timeoutSeconds' => 10.0]),
+        );
+
+        self::assertSame(\Gemina\Sdk\GeminaIndexingReason::TIMEOUT, $error->getReason());
+        self::assertSame('inv-42', $error->getExternalId());
+        self::assertSame('user-7', $error->getEndUserId());
+        self::assertSame('preparing', $error->getLastMeta()?->getIndexingState());
+        self::assertStringContainsString('inv-42', $error->getMessage());
+        self::assertStringContainsString('user-7', $error->getMessage());
+        self::assertEqualsWithDelta([2.0, 3.0, 4.5, 6.75], $this->sleeps, 1e-9);
+        self::assertCount(4, $this->httpHistory);
+    }
+
+    public function testWaitForIndexingReadyRetriesATransientQueryFailure(): void
+    {
+        $client = $this->client(null, submitResponses: [
+            new Response(503, ['Content-Type' => 'text/plain'], 'upstream connect error'),
+            self::queryReply('ready'),
+        ]);
+
+        self::assertSame('ready', $client->waitForIndexingReady('inv-42', 'user-7')->getIndexingState());
+        self::assertCount(2, $this->httpHistory);
+    }
+
+    public function testWaitForIndexingReadyRejectsAnEmptyExternalIdBeforeAnyRequest(): void
+    {
+        $client = $this->client(null);
+
+        try {
+            $client->waitForIndexingReady('', 'user-7');
+            self::fail('Expected GeminaException');
+        } catch (GeminaException $e) {
+            self::assertStringContainsString('externalId', $e->getMessage());
+        }
+        self::assertSame([], $this->httpHistory);
+        self::assertSame([], $this->sleeps);
+    }
+
+    /**
+     * @param array<string, mixed> $value
+     * @return array<string, mixed> $value with its keys sorted, recursively
+     */
+    private function sortedKeys(array $value): array
+    {
+        ksort($value);
+        foreach ($value as $key => $item) {
+            if (is_array($item)) {
+                $value[$key] = $this->sortedKeys($item);
+            }
+        }
+
+        return $value;
+    }
+
+    // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
 

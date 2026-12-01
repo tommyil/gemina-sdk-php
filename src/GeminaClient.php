@@ -17,7 +17,11 @@ use Gemina\Sdk\Api\WebhooksApi;
 use Gemina\Sdk\Model\AddExtractionsInDTO;
 use Gemina\Sdk\Model\DocumentProcessingResultOutDTO;
 use Gemina\Sdk\Model\HTTPValidationError;
+use Gemina\Sdk\Model\QueryMetaDTO;
 use Gemina\Sdk\Model\ResponseStatus;
+use Gemina\Sdk\Model\RetrievalFiltersDTO;
+use Gemina\Sdk\Model\RetrievalQueryInDTO;
+use Gemina\Sdk\Model\RetrievalQueryOutDTO;
 use Gemina\Sdk\Model\WebDocumentUploadInDTO;
 use GuzzleHttp\Client;
 use GuzzleHttp\ClientInterface;
@@ -385,6 +389,137 @@ class GeminaClient
     }
 
     /**
+     * Wait for a request you submitted earlier, by its correlation ID (the
+     * meta.correlationId submitDocument() returned, or the one a
+     * GeminaTimeoutException carries), and return the typed result. Nothing is
+     * submitted: it polls GET /v1/documents/results/{correlationId} exactly as
+     * processDocument() does, on a deadline that starts now, waiting before
+     * the first poll.
+     *
+     * - "success" | "partial" | "empty": the result is returned.
+     * - "failed": throws GeminaProcessingException carrying the result.
+     * - Deadline exceeded: throws GeminaTimeoutException carrying the
+     *   correlation ID and the last polled result (null when no poll
+     *   succeeded).
+     *
+     * @param array{
+     *     timeoutSeconds?: float,
+     *     initialIntervalSeconds?: float,
+     *     maxIntervalSeconds?: float,
+     *     sleeper?: callable(float): void,
+     *     random?: callable(): float,
+     * } $options The polling knobs, as for processDocument().
+     *
+     * @throws GeminaProcessingException Terminal "failed" status.
+     * @throws GeminaTimeoutException    Polling deadline exceeded.
+     * @throws ApiException              A poll error, after 3 consecutive
+     *                                   ones, rethrown unchanged.
+     */
+    public function waitForProcessingResult(string $correlationId, array $options = []): DocumentProcessingResultOutDTO
+    {
+        return $this->pollUntilTerminal($correlationId, null, $options);
+    }
+
+    /**
+     * Wait until one document is searchable: its retrieval scope, the exact
+     * $externalId together with $endUserId (or, when $endUserId is null, the
+     * end user a session token is pinned to), reports indexingState "ready".
+     * Returns that query's meta.
+     *
+     * Each poll is one structured retrieval query ({mode: "structured",
+     * limit: 1, filters: {externalId, endUserId}}), so each counts against
+     * the retrieval fair-use rate limit. Polls are spaced as processDocument()
+     * spaces them, waiting before the first one. Readiness is reported only
+     * for a document submitted with an endUserId (or under a pinned token); a
+     * scope that matches no document reads "preparing" until the deadline.
+     *
+     * - "ready": the meta is returned.
+     * - "preparing": polls again.
+     * - "unavailable" (a failed extraction, no indexable content, or indexing
+     *   skipped), no indexingState (the query had no end user), or a state
+     *   this SDK doesn't know: throws GeminaIndexingException at once, with
+     *   reason unavailable, no_state or unknown_state.
+     * - Deadline exceeded: throws GeminaIndexingException with reason timeout
+     *   and the last meta polled.
+     *
+     * @param array{
+     *     timeoutSeconds?: float,
+     *     initialIntervalSeconds?: float,
+     *     maxIntervalSeconds?: float,
+     *     sleeper?: callable(float): void,
+     *     random?: callable(): float,
+     * } $options The polling knobs, as for processDocument().
+     *
+     * @throws GeminaException         $externalId is empty (nothing is sent),
+     *                                 or the query's response is malformed.
+     * @throws GeminaIndexingException The scope will not become ready, or the
+     *                                 deadline passed.
+     * @throws ApiException            A query error (a 403 without a Document
+     *                                 Intelligence plan, a 429), after 3
+     *                                 consecutive ones, rethrown unchanged.
+     */
+    public function waitForIndexingReady(string $externalId, ?string $endUserId = null, array $options = []): QueryMetaDTO
+    {
+        if ($externalId === '') {
+            throw new GeminaException('externalId must be a non-empty string.');
+        }
+
+        $filters = ['external_id' => $externalId];
+        if ($endUserId !== null) {
+            $filters['end_user_id'] = $endUserId;
+        }
+        $query = new RetrievalQueryInDTO([
+            'mode' => 'structured',
+            'limit' => 1,
+            'filters' => new RetrievalFiltersDTO($filters),
+        ]);
+        $scope = $endUserId === null
+            ? sprintf('externalId "%s" (end user from the session token)', $externalId)
+            : sprintf('externalId "%s", endUserId "%s"', $externalId, $endUserId);
+
+        return $this->pollUntil(
+            fn (): QueryMetaDTO => $this->queryMeta($this->retrieval()->retrievalQuery($query)),
+            function (QueryMetaDTO $meta) use ($externalId, $endUserId, $scope): bool {
+                $state = $meta->getIndexingState();
+                if ($state === QueryMetaDTO::INDEXING_STATE_READY) {
+                    return true;
+                }
+                if ($state === QueryMetaDTO::INDEXING_STATE_PREPARING) {
+                    return false;
+                }
+                [$reason, $message] = match ($state) {
+                    QueryMetaDTO::INDEXING_STATE_UNAVAILABLE => [
+                        GeminaIndexingReason::UNAVAILABLE,
+                        sprintf('Indexing is unavailable for %s: a failed extraction, no indexable content, or indexing skipped. It will not become ready.', $scope),
+                    ],
+                    null => [
+                        GeminaIndexingReason::NO_STATE,
+                        sprintf('The retrieval query reported no indexingState for %s: readiness is reported only for a scope with an end user. Pass endUserId, or use a session token pinned to an end user.', $scope),
+                    ],
+                    default => [
+                        GeminaIndexingReason::UNKNOWN_STATE,
+                        sprintf('The retrieval query reported indexingState "%s", which this SDK does not know, for %s.', $state, $scope),
+                    ],
+                };
+                throw new GeminaIndexingException($reason, $message, $externalId, $endUserId, $meta);
+            },
+            fn (?QueryMetaDTO $last): GeminaIndexingException => new GeminaIndexingException(
+                GeminaIndexingReason::TIMEOUT,
+                sprintf(
+                    'Timed out waiting for %s to be searchable (last indexingState: %s).',
+                    $scope,
+                    $last?->getIndexingState() ?? 'none',
+                ),
+                $externalId,
+                $endUserId,
+                $last,
+            ),
+            null,
+            $options,
+        );
+    }
+
+    /**
      * Add extraction types to a document Gemina already stores, then poll until
      * terminal and return the typed result — the add-on twin of
      * {@see processDocument} for a document you uploaded earlier (via
@@ -437,11 +572,12 @@ class GeminaClient
 
     /**
      * Poll GET /v1/documents/results/{correlationId} with jittered exponential
-     * backoff until a terminal status. Shared by {@see processDocument} and
-     * {@see addExtractionsAndWait}. $initialResult seeds the value carried by
-     * {@see GeminaTimeoutException} if the deadline passes before the first
-     * successful poll (the submit result for uploads; null for the add-on path,
-     * whose submit response is a document view, not a processing result).
+     * backoff until a terminal status. Shared by {@see processDocument},
+     * {@see waitForProcessingResult} and {@see addExtractionsAndWait}.
+     * $initialResult seeds the value carried by {@see GeminaTimeoutException}
+     * if the deadline passes before the first successful poll (the submit
+     * result for uploads; null for a saved correlation ID and for the add-on
+     * path, whose submit response is a document view, not a processing result).
      *
      * @param array<string, mixed> $options
      */
@@ -450,6 +586,54 @@ class GeminaClient
         ?DocumentProcessingResultOutDTO $initialResult,
         array $options,
     ): DocumentProcessingResultOutDTO {
+        return $this->finalize($this->pollUntil(
+            function () use ($correlationId): DocumentProcessingResultOutDTO {
+                try {
+                    return $this->expectResult(
+                        $this->documents()->getDocumentProcessingResultByCorrelationId($correlationId),
+                    );
+                } catch (ApiException $e) {
+                    // A terminal failed result served as an HTTP error is not
+                    // transient: the processing error leaves the loop at once.
+                    throw $this->failedResultException($e) ?? $e;
+                }
+            },
+            fn (DocumentProcessingResultOutDTO $result): bool => $this->isTerminal($result),
+            fn (?DocumentProcessingResultOutDTO $last): GeminaTimeoutException => new GeminaTimeoutException($correlationId, $last),
+            $initialResult,
+            $options,
+        ));
+    }
+
+    /**
+     * The polling schedule both waits share: wait (the interval starts at
+     * initialIntervalSeconds, grows x1.5 per attempt, is capped at
+     * maxIntervalSeconds and jittered by [0.8, 1.2]), then $poll, until
+     * $isDone accepts what it returned. The deadline (timeoutSeconds) counts
+     * the waits; once it has passed, $timeoutError's exception is thrown with
+     * the last value $poll returned (or $last when none did).
+     *
+     * An ApiException from $poll is a transient failure (the request is
+     * already accepted; a load-balancer blip must not orphan it): polling
+     * continues on the same schedule, and after MAX_CONSECUTIVE_POLL_FAILURES
+     * in a row the last one is rethrown unchanged. Anything else $poll or
+     * $isDone throws leaves the loop at once.
+     *
+     * @template T of object
+     * @param callable(): T $poll
+     * @param callable(T): bool $isDone
+     * @param callable(?T): GeminaException $timeoutError
+     * @param ?T $last
+     * @param array<string, mixed> $options
+     * @return T
+     */
+    private function pollUntil(
+        callable $poll,
+        callable $isDone,
+        callable $timeoutError,
+        ?object $last,
+        array $options,
+    ): object {
         $timeoutSeconds = (float) ($options['timeoutSeconds'] ?? self::DEFAULT_TIMEOUT_SECONDS);
         $initialIntervalSeconds = (float) ($options['initialIntervalSeconds'] ?? self::DEFAULT_INITIAL_INTERVAL_SECONDS);
         $maxIntervalSeconds = (float) ($options['maxIntervalSeconds'] ?? self::DEFAULT_MAX_INTERVAL_SECONDS);
@@ -458,12 +642,11 @@ class GeminaClient
 
         $nominalInterval = $initialIntervalSeconds;
         $elapsedSeconds = 0.0;
-        $lastResult = $initialResult;
         $consecutivePollFailures = 0;
 
         while (true) {
             if ($elapsedSeconds >= $timeoutSeconds) {
-                throw new GeminaTimeoutException($correlationId, $lastResult);
+                throw $timeoutError($last);
             }
 
             $jitter = 0.8 + 0.4 * (float) $random();
@@ -473,22 +656,9 @@ class GeminaClient
             $nominalInterval *= self::BACKOFF_MULTIPLIER;
 
             try {
-                $lastResult = $this->expectResult(
-                    $this->documents()->getDocumentProcessingResultByCorrelationId($correlationId),
-                );
+                $last = $poll();
                 $consecutivePollFailures = 0;
             } catch (ApiException $e) {
-                $failed = $this->failedResultException($e);
-                if ($failed !== null) {
-                    throw $failed;
-                }
-
-                // Transient poll failure (connection error / 5xx with a
-                // non-result body). The document is already submitted, so a
-                // load-balancer blip must not orphan it: keep polling on the
-                // same backoff schedule and overall deadline, but give up
-                // after MAX_CONSECUTIVE_POLL_FAILURES in a row and rethrow
-                // the last error unchanged.
                 if (++$consecutivePollFailures >= self::MAX_CONSECUTIVE_POLL_FAILURES) {
                     throw $e;
                 }
@@ -496,10 +666,31 @@ class GeminaClient
                 continue;
             }
 
-            if ($this->isTerminal($lastResult)) {
-                return $this->finalize($lastResult);
+            if ($isDone($last)) {
+                return $last;
             }
         }
+    }
+
+    /**
+     * The meta of a retrieval query's response; a response that is not the
+     * query result, or has no meta, is malformed.
+     */
+    private function queryMeta(mixed $response): QueryMetaDTO
+    {
+        if (!$response instanceof RetrievalQueryOutDTO) {
+            throw new GeminaException(sprintf(
+                'Unexpected response type from the retrieval query: %s',
+                get_debug_type($response),
+            ));
+        }
+        // Required by the spec, but the deserializer leaves a missing meta null.
+        $meta = $response->getMeta();
+        if ($meta === null) {
+            throw new GeminaException('Malformed server response: the retrieval query response has no meta.');
+        }
+
+        return $meta;
     }
 
     /**
