@@ -491,7 +491,7 @@ class ExtractionValidationMetaOutDTO implements ModelInterface, ArrayAccess, \Js
     /**
      * Gets extraction_type
      *
-     * @return string|null
+     * @return string
      */
     public function getExtractionType()
     {
@@ -545,7 +545,7 @@ class ExtractionValidationMetaOutDTO implements ModelInterface, ArrayAccess, \Js
     /**
      * Gets model_type
      *
-     * @return string|null
+     * @return string
      */
     public function getModelType()
     {

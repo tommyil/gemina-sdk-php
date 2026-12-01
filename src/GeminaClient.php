@@ -16,6 +16,7 @@ use Gemina\Sdk\Api\TemplatesApi;
 use Gemina\Sdk\Api\WebhooksApi;
 use Gemina\Sdk\Model\AddExtractionsInDTO;
 use Gemina\Sdk\Model\DocumentProcessingResultOutDTO;
+use Gemina\Sdk\Model\FoundationDTO;
 use Gemina\Sdk\Model\HTTPValidationError;
 use Gemina\Sdk\Model\QueryMetaDTO;
 use Gemina\Sdk\Model\ResponseStatus;
@@ -48,9 +49,12 @@ class GeminaClient
 {
     public const DEFAULT_BASE_URL = 'https://api.gemina.co';
 
-    private const NON_TERMINAL_STATUSES = [
-        ResponseStatus::PENDING,
-        ResponseStatus::IN_PROCESS,
+    /** A result with any other status ("pending", "in_process", one this SDK doesn't know) is polled. */
+    private const TERMINAL_STATUSES = [
+        ResponseStatus::SUCCESS,
+        ResponseStatus::PARTIAL,
+        ResponseStatus::_EMPTY,
+        ResponseStatus::FAILED,
     ];
 
     /** The terminal statuses submitDocument() returns; "failed" raises instead. */
@@ -65,6 +69,11 @@ class GeminaClient
     private const DEFAULT_MAX_INTERVAL_SECONDS = 15.0;
     private const BACKOFF_MULTIPLIER = 1.5;
     private const MAX_CONSECUTIVE_POLL_FAILURES = 3;
+    /**
+     * Guzzle's curl handler sets its timeout in whole milliseconds, and reads
+     * 0 as no timeout at all: a budget under 1 ms is sent as 1 ms.
+     */
+    private const MIN_REQUEST_TIMEOUT_SECONDS = 0.001;
 
     private Configuration $configuration;
 
@@ -72,6 +81,14 @@ class GeminaClient
 
     /** @var array<string, object> Generated Api instances keyed by accessor name. */
     private array $apis = [];
+
+    /**
+     * @var array<string, true> The accessor names of the Api instances the caller
+     *      injected (options['apis']). The helpers call an injected one's typed
+     *      operation as it is; for their own instances they send the generated
+     *      request themselves, so they read the status first and bound the request.
+     */
+    private array $injectedApis = [];
 
     /** @var callable(float): void Sleeps for the given number of seconds. */
     private $sleeper;
@@ -113,6 +130,7 @@ class GeminaClient
 
         foreach ($options['apis'] ?? [] as $name => $api) {
             $this->apis[$name] = $api;
+            $this->injectedApis[$name] = true;
         }
     }
 
@@ -259,6 +277,10 @@ class GeminaClient
      * - "success" | "partial" | "empty": the result is returned (check
      *   getStatus(); partial/empty still carry usable data/meta).
      * - "failed": throws GeminaProcessingException carrying the full result.
+     * - Any other status ("pending", "in_process", or one this SDK doesn't
+     *   know): polled, so a submit response with one needs
+     *   meta.correlationId (without one it throws GeminaException, a
+     *   malformed server response).
      * - Deadline exceeded: throws GeminaTimeoutException carrying the
      *   correlation ID and the last seen result.
      *
@@ -398,6 +420,7 @@ class GeminaClient
      *
      * - "success" | "partial" | "empty": the result is returned.
      * - "failed": throws GeminaProcessingException carrying the result.
+     * - Any other status: polls again.
      * - Deadline exceeded: throws GeminaTimeoutException carrying the
      *   correlation ID and the last polled result (null when no poll
      *   succeeded).
@@ -410,6 +433,7 @@ class GeminaClient
      *     random?: callable(): float,
      * } $options The polling knobs, as for processDocument().
      *
+     * @throws GeminaException           $correlationId is empty (nothing is sent).
      * @throws GeminaProcessingException Terminal "failed" status.
      * @throws GeminaTimeoutException    Polling deadline exceeded.
      * @throws ApiException              A poll error, after 3 consecutive
@@ -417,28 +441,44 @@ class GeminaClient
      */
     public function waitForProcessingResult(string $correlationId, array $options = []): DocumentProcessingResultOutDTO
     {
+        if ($correlationId === '') {
+            throw new GeminaException('correlationId must be a non-empty string.');
+        }
+
         return $this->pollUntilTerminal($correlationId, null, $options);
     }
 
     /**
      * Wait until one document is searchable: its retrieval scope, the exact
      * $externalId together with $endUserId (or, when $endUserId is null, the
-     * end user a session token is pinned to), reports indexingState "ready".
-     * Returns that query's meta.
+     * end user this client's session token is pinned to), reports
+     * indexingState "ready". Returns that query's meta.
+     *
+     * The end user is stored from the upload: submit the document with
+     * endUserId (document submits take an API key and read the end user from
+     * the request). Leave $endUserId out only when this wait runs on a client
+     * whose session token is pinned to that end user; the token then supplies
+     * it on the query. A document uploaded without an endUserId never matches
+     * a scope, which reads "preparing" until the deadline.
      *
      * Each poll is one structured retrieval query ({mode: "structured",
-     * limit: 1, filters: {externalId, endUserId}}), so each counts against
-     * the retrieval fair-use rate limit. Polls are spaced as processDocument()
-     * spaces them, waiting before the first one. Readiness is reported only
-     * for a document submitted with an endUserId (or under a pinned token); a
-     * scope that matches no document reads "preparing" until the deadline.
+     * limit: 1, filters: {externalId, endUserId}}; the generated model also
+     * sends skip 0, sortMethod "desc" and topK 10, the API's own defaults), so
+     * each counts against the retrieval fair-use rate limit. Polls are spaced
+     * as processDocument() spaces them, waiting before the first one. The
+     * query is sent on this client's Guzzle client with http_errors off and
+     * its status read here, and Guzzle's timeout bounds it by the time left
+     * before the deadline (never longer than a timeout set on the client).
+     * An injected apis['retrieval'] is called as it is instead, unbounded.
      *
      * - "ready": the meta is returned.
      * - "preparing": polls again.
-     * - "unavailable" (a failed extraction, no indexable content, or indexing
-     *   skipped), no indexingState (the query had no end user), or a state
-     *   this SDK doesn't know: throws GeminaIndexingException at once, with
-     *   reason unavailable, no_state or unknown_state.
+     * - "unavailable" (readiness failed for this scope: a failed extraction,
+     *   no indexable content, or indexing skipped; an ordinary search may
+     *   still find results already indexed), no indexingState (the query had
+     *   no end user), or a state this SDK doesn't know: throws
+     *   GeminaIndexingException at once, with reason unavailable, no_state or
+     *   unknown_state.
      * - Deadline exceeded: throws GeminaIndexingException with reason timeout
      *   and the last meta polled.
      *
@@ -455,8 +495,9 @@ class GeminaClient
      * @throws GeminaIndexingException The scope will not become ready, or the
      *                                 deadline passed.
      * @throws ApiException            A query error (a 403 without a Document
-     *                                 Intelligence plan, a 429), after 3
-     *                                 consecutive ones, rethrown unchanged.
+     *                                 Intelligence plan, a 429, no response),
+     *                                 after 3 consecutive ones, rethrown
+     *                                 unchanged, as the generated call builds it.
      */
     public function waitForIndexingReady(string $externalId, ?string $endUserId = null, array $options = []): QueryMetaDTO
     {
@@ -478,7 +519,16 @@ class GeminaClient
             : sprintf('externalId "%s", endUserId "%s"', $externalId, $endUserId);
 
         return $this->pollUntil(
-            fn (): QueryMetaDTO => $this->queryMeta($this->retrieval()->retrievalQuery($query)),
+            fn (float $remainingSeconds): QueryMetaDTO => $this->queryMeta(
+                isset($this->injectedApis['retrieval'])
+                    ? $this->retrieval()->retrievalQuery($query)
+                    : $this->sendWithinBudget(
+                        $this->retrieval()->retrievalQueryRequest($query),
+                        $remainingSeconds,
+                        RetrievalQueryOutDTO::class,
+                        [422 => HTTPValidationError::class, 429 => FoundationDTO::class],
+                    ),
+            ),
             function (QueryMetaDTO $meta) use ($externalId, $endUserId, $scope): bool {
                 $state = $meta->getIndexingState();
                 if ($state === QueryMetaDTO::INDEXING_STATE_READY) {
@@ -490,7 +540,7 @@ class GeminaClient
                 [$reason, $message] = match ($state) {
                     QueryMetaDTO::INDEXING_STATE_UNAVAILABLE => [
                         GeminaIndexingReason::UNAVAILABLE,
-                        sprintf('Indexing is unavailable for %s: a failed extraction, no indexable content, or indexing skipped. It will not become ready.', $scope),
+                        sprintf('Indexing is unavailable for %s: a failed extraction, no indexable content, or indexing skipped. It will not become ready; an ordinary search may still find results already indexed.', $scope),
                     ],
                     null => [
                         GeminaIndexingReason::NO_STATE,
@@ -587,11 +637,19 @@ class GeminaClient
         array $options,
     ): DocumentProcessingResultOutDTO {
         return $this->finalize($this->pollUntil(
-            function () use ($correlationId): DocumentProcessingResultOutDTO {
+            function (float $remainingSeconds) use ($correlationId): DocumentProcessingResultOutDTO {
                 try {
-                    return $this->expectResult(
-                        $this->documents()->getDocumentProcessingResultByCorrelationId($correlationId),
-                    );
+                    // An injected apis['documents'] is called as it is: its typed
+                    // call takes no per-call options, so that poll isn't bounded
+                    // (the time it takes still counts).
+                    return $this->expectResult(isset($this->injectedApis['documents'])
+                        ? $this->documents()->getDocumentProcessingResultByCorrelationId($correlationId)
+                        : $this->sendWithinBudget(
+                            $this->documents()->getDocumentProcessingResultByCorrelationIdRequest($correlationId),
+                            $remainingSeconds,
+                            DocumentProcessingResultOutDTO::class,
+                            [404 => FoundationDTO::class, 422 => HTTPValidationError::class],
+                        ));
                 } catch (ApiException $e) {
                     // A terminal failed result served as an HTTP error is not
                     // transient: the processing error leaves the loop at once.
@@ -606,21 +664,29 @@ class GeminaClient
     }
 
     /**
-     * The polling schedule both waits share: wait (the interval starts at
+     * The one polling schedule every wait runs (processDocument(),
+     * addExtractionsAndWait(), waitForProcessingResult() and
+     * waitForIndexingReady()): wait (the interval starts at
      * initialIntervalSeconds, grows x1.5 per attempt, is capped at
-     * maxIntervalSeconds and jittered by [0.8, 1.2]), then $poll, until
-     * $isDone accepts what it returned. The deadline (timeoutSeconds) counts
-     * the waits; once it has passed, $timeoutError's exception is thrown with
-     * the last value $poll returned (or $last when none did).
+     * maxIntervalSeconds from the first wait on, and is jittered by
+     * [0.8, 1.2]), then $poll, until $isDone accepts what it returned.
+     *
+     * The deadline (timeoutSeconds) starts here and counts real time, waits
+     * and requests alike. A wait never runs past it (the last one is cut to
+     * the budget left), and no attempt starts after it: once it has passed,
+     * $timeoutError's exception is thrown with the last value $poll returned
+     * (or $last when none did). $poll gets the budget left, to bound its
+     * request where it sends one itself.
      *
      * An ApiException from $poll is a transient failure (the request is
      * already accepted; a load-balancer blip must not orphan it): polling
      * continues on the same schedule, and after MAX_CONSECUTIVE_POLL_FAILURES
-     * in a row the last one is rethrown unchanged. Anything else $poll or
+     * in a row the last one is rethrown unchanged, unless the deadline passed
+     * during that attempt, which is the timeout. Anything else $poll or
      * $isDone throws leaves the loop at once.
      *
      * @template T of object
-     * @param callable(): T $poll
+     * @param callable(float): T $poll called with the seconds left before the deadline
      * @param callable(T): bool $isDone
      * @param callable(?T): GeminaException $timeoutError
      * @param ?T $last
@@ -640,25 +706,44 @@ class GeminaClient
         $sleeper = $options['sleeper'] ?? $this->sleeper;
         $random = $options['random'] ?? $this->random;
 
-        $nominalInterval = $initialIntervalSeconds;
-        $elapsedSeconds = 0.0;
+        $startedAt = hrtime(true);
+        // Wait time requested but not spent: zero for a real sleep, which is
+        // never shorter than asked, and the whole wait for a sleeper that
+        // returns at once (tests), so the deadline reads the same either way.
+        $unsleptSeconds = 0.0;
+        $remainingSeconds = static function () use ($timeoutSeconds, $startedAt, &$unsleptSeconds): float {
+            return $timeoutSeconds - (self::secondsSince($startedAt) + $unsleptSeconds);
+        };
+
+        $nominalInterval = min($initialIntervalSeconds, $maxIntervalSeconds);
         $consecutivePollFailures = 0;
 
         while (true) {
-            if ($elapsedSeconds >= $timeoutSeconds) {
+            $remaining = $remainingSeconds();
+            if ($remaining <= 0) {
                 throw $timeoutError($last);
             }
 
             $jitter = 0.8 + 0.4 * (float) $random();
-            $waitSeconds = min($nominalInterval, $maxIntervalSeconds) * $jitter;
+            $waitSeconds = min($nominalInterval * $jitter, $remaining);
+            $sleptFrom = hrtime(true);
             $sleeper($waitSeconds);
-            $elapsedSeconds += $waitSeconds;
-            $nominalInterval *= self::BACKOFF_MULTIPLIER;
+            $unsleptSeconds += max(0.0, $waitSeconds - self::secondsSince($sleptFrom));
+            $nominalInterval = min($nominalInterval * self::BACKOFF_MULTIPLIER, $maxIntervalSeconds);
+
+            $remaining = $remainingSeconds();
+            if ($remaining <= 0) {
+                throw $timeoutError($last);
+            }
 
             try {
-                $last = $poll();
+                $last = $poll($remaining);
                 $consecutivePollFailures = 0;
             } catch (ApiException $e) {
+                // A request cut off by the budget ends as the timeout.
+                if ($remainingSeconds() <= 0) {
+                    throw $timeoutError($last);
+                }
                 if (++$consecutivePollFailures >= self::MAX_CONSECUTIVE_POLL_FAILURES) {
                     throw $e;
                 }
@@ -670,6 +755,75 @@ class GeminaClient
                 return $last;
             }
         }
+    }
+
+    /** Seconds of real (monotonic) time since an hrtime(true) reading. */
+    private static function secondsSince(int|float $hrtime): float
+    {
+        return (hrtime(true) - $hrtime) / 1e9;
+    }
+
+    /**
+     * One attempt within a wait (a result poll, a readiness query): a request
+     * a generated ...Request() method built, sent on this client's Guzzle
+     * client with http_errors off (whatever the client's own default) and
+     * Guzzle's timeout set to the budget left, its status read before any
+     * body is. A status outside 200-299 throws the ApiException the generated
+     * call builds for it (status, headers, body, and the typed error body
+     * $errorModels names for that status as its response object); a 2xx body
+     * that is not JSON throws the generated call's decoding ApiException; any
+     * other 2xx is read as $resultClass, as the generated call reads it.
+     *
+     * @param class-string $resultClass
+     * @param array<int, class-string> $errorModels the operation's error body models by status
+     *
+     * @throws ApiException when no response arrives (a timeout included), or
+     *                      for any status outside 200-299.
+     */
+    private function sendWithinBudget(
+        RequestInterface $request,
+        float $budgetSeconds,
+        string $resultClass,
+        array $errorModels,
+    ): mixed {
+        $response = $this->send($request, [
+            RequestOptions::HTTP_ERRORS => false,
+            RequestOptions::TIMEOUT => $this->requestTimeout($budgetSeconds),
+        ]);
+        $content = (string) $response->getBody();
+
+        $status = $response->getStatusCode();
+        if ($status < 200 || $status > 299) {
+            throw $this->httpError($request, $response, $content, $errorModels);
+        }
+
+        try {
+            $decoded = json_decode($content, false, 512, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            throw new ApiException(
+                sprintf('Error JSON decoding server response (%s)', (string) $request->getUri()),
+                $status,
+                $response->getHeaders(),
+                $content,
+            );
+        }
+
+        return ObjectSerializer::deserialize($decoded, $resultClass, []);
+    }
+
+    /**
+     * Guzzle's timeout for a request the facade sends within a wait: the
+     * budget left, never longer than a timeout set on the injected client,
+     * which a per-request option would otherwise replace.
+     */
+    private function requestTimeout(float $budgetSeconds): float
+    {
+        $timeout = max($budgetSeconds, self::MIN_REQUEST_TIMEOUT_SECONDS);
+        // ClientInterface::getConfig() is deprecated for Guzzle 8; composer.json
+        // requires Guzzle ^7.3, where every client has it.
+        $configured = $this->httpClient->getConfig(RequestOptions::TIMEOUT);
+
+        return is_numeric($configured) && $configured > 0 ? min($timeout, (float) $configured) : $timeout;
     }
 
     /**
@@ -694,8 +848,10 @@ class GeminaClient
     }
 
     /**
-     * processDocument()'s submit: the URL through the generated typed call,
-     * the file through the hand-built multipart request.
+     * processDocument()'s submit: the URL's request built by the generated
+     * createWebDocumentProcessingRequestRequest(), the file's by hand, both
+     * sent by submitForResult(). An injected apis['documents'] is called as it
+     * is for the URL (its typed createWebDocumentProcessingRequest()).
      *
      * @param string[] $extractionTypes
      * @param array<string, mixed> $options
@@ -708,14 +864,14 @@ class GeminaClient
         $externalId = $this->externalId($options);
 
         if ($source instanceof UrlSource) {
-            return $this->expectResult(
-                $this->documents()->createWebDocumentProcessingRequest(
-                    $this->webUpload($source, $extractionTypes, $externalId, $options),
-                ),
-            );
+            $upload = $this->webUpload($source, $extractionTypes, $externalId, $options);
+
+            return isset($this->injectedApis['documents'])
+                ? $this->expectResult($this->documents()->createWebDocumentProcessingRequest($upload))
+                : $this->submitForResult($this->documents()->createWebDocumentProcessingRequestRequest($upload));
         }
 
-        return $this->submitFileMultipart(
+        return $this->submitForResult(
             $this->fileSubmitRequest($this->toFileObject($source), $extractionTypes, $externalId, $options),
         );
     }
@@ -824,13 +980,15 @@ class GeminaClient
     }
 
     /**
-     * processDocument()'s file submit: sends the request and raises any status
-     * outside 200-299 as the generated ApiException, for consistency with the
-     * generated calls.
+     * processDocument()'s submit, file or URL: sends the request with
+     * http_errors off, as submitDocument() does, and raises any status
+     * outside 200-299 as the ApiException the generated call builds (the 422's
+     * typed validation error included), which processDocument() then reads
+     * for the API's failed envelope. A 2xx body is read as a result.
      */
-    private function submitFileMultipart(RequestInterface $request): DocumentProcessingResultOutDTO
+    private function submitForResult(RequestInterface $request): DocumentProcessingResultOutDTO
     {
-        $response = $this->send($request);
+        $response = $this->send($request, [RequestOptions::HTTP_ERRORS => false]);
 
         $statusCode = $response->getStatusCode();
         $content = (string) $response->getBody();
@@ -915,44 +1073,31 @@ class GeminaClient
     }
 
     /**
-     * The API reports a terminally failed document as an HTTP 500 whose body
-     * IS a DocumentProcessingResultOutDTO with status=failed, which the
-     * generated client (and the hand-built submit) surface as ApiException.
-     * If the exception's response body parses to such a failed result, return
-     * the GeminaProcessingException to throw instead; otherwise return null —
-     * the caller then treats the original ApiException as transport-level
-     * (submit: rethrown unchanged; poll: retried as a transient failure).
+     * The poll's reading of an error body (contract §2 step 4a). The API
+     * reports a terminally failed document as an HTTP 500 whose body IS a
+     * DocumentProcessingResultOutDTO with status "failed" and a meta object,
+     * which the generated client surfaces as ApiException: for such a body,
+     * return the GeminaProcessingException to throw instead. Otherwise return
+     * null, and the poll retries the ApiException as a transient failure:
+     * the API's error envelope for a 401 or a 429 says "failed" too, with
+     * meta null, and a failed body the result model can't read stays the
+     * HTTP error.
      */
     private function failedResultException(ApiException $e): ?GeminaProcessingException
     {
         $body = $e->getResponseBody();
-        if (!is_string($body) || $body === '') {
+        $decoded = is_string($body) ? $this->decodeObject($body) : null;
+        if ($decoded === null || !$this->saysFailed($decoded) || !($decoded->meta ?? null) instanceof \stdClass) {
             return null;
         }
 
         try {
-            $decoded = json_decode($body, false, 512, JSON_THROW_ON_ERROR);
-        } catch (\JsonException) {
+            $result = $this->expectResult(ObjectSerializer::deserialize($decoded, DocumentProcessingResultOutDTO::class));
+        } catch (\InvalidArgumentException) {
             return null;
         }
 
-        if (!is_object($decoded)) {
-            return null;
-        }
-
-        try {
-            $result = ObjectSerializer::deserialize($decoded, DocumentProcessingResultOutDTO::class);
-        } catch (\Throwable) {
-            return null;
-        }
-
-        if ($result instanceof DocumentProcessingResultOutDTO
-            && (string) $result->getStatus() === ResponseStatus::FAILED
-        ) {
-            return new GeminaProcessingException($result);
-        }
-
-        return null;
+        return new GeminaProcessingException($result);
     }
 
     /**
@@ -1046,13 +1191,21 @@ class GeminaClient
 
     /**
      * The ApiException for a response outside 200-299 that the HTTP client
-     * returned, as a generated document submit builds it
-     * (DocumentApi::createDocumentProcessingRequestWithHttpInfo and its web
-     * twin): the status, headers and body, and for a 422 the FastAPI
-     * validation error as its response object.
+     * returned, as the generated call builds it (a document submit's
+     * DocumentApi::createDocumentProcessingRequestWithHttpInfo and its web
+     * twin, RetrievalApi::retrievalQueryWithHttpInfo): the status, headers and
+     * body, and the typed error body the operation declares for that status
+     * as its response object (for a document submit, the FastAPI validation
+     * error of a 422).
+     *
+     * @param array<int, class-string> $errorModels the operation's error body models by status
      */
-    private function httpError(RequestInterface $request, ResponseInterface $response, string $content): ApiException
-    {
+    private function httpError(
+        RequestInterface $request,
+        ResponseInterface $response,
+        string $content,
+        array $errorModels = [422 => HTTPValidationError::class],
+    ): ApiException {
         $status = $response->getStatusCode();
         $error = new ApiException(
             sprintf('[%d] Error connecting to the API (%s)', $status, (string) $request->getUri()),
@@ -1060,9 +1213,9 @@ class GeminaClient
             $response->getHeaders(),
             $content,
         );
-        if ($status === 422) {
+        if (isset($errorModels[$status])) {
             $error->setResponseObject(
-                ObjectSerializer::deserialize($content, HTTPValidationError::class, $response->getHeaders()),
+                ObjectSerializer::deserialize($content, $errorModels[$status], $response->getHeaders()),
             );
         }
 
@@ -1111,7 +1264,7 @@ class GeminaClient
 
     private function isTerminal(DocumentProcessingResultOutDTO $result): bool
     {
-        return !in_array((string) $result->getStatus(), self::NON_TERMINAL_STATUSES, true);
+        return in_array((string) $result->getStatus(), self::TERMINAL_STATUSES, true);
     }
 
     private function finalize(DocumentProcessingResultOutDTO $result): DocumentProcessingResultOutDTO

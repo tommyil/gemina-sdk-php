@@ -560,7 +560,7 @@ class DocumentProcessingResultOutDTO implements ModelInterface, ArrayAccess, \Js
     /**
      * Gets status
      *
-     * @return string|null
+     * @return string
      */
     public function getStatus()
     {

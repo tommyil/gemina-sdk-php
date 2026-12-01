@@ -410,7 +410,7 @@ class AddExtractionsInDTO implements ModelInterface, ArrayAccess, \JsonSerializa
     /**
      * Gets extraction_types
      *
-     * @return string[]
+     * @return string[]|null
      */
     public function getExtractionTypes()
     {

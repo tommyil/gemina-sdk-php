@@ -613,7 +613,7 @@ class WebDocumentUploadInDTO implements ModelInterface, ArrayAccess, \JsonSerial
     /**
      * Gets extraction_types
      *
-     * @return string[]
+     * @return string[]|null
      */
     public function getExtractionTypes()
     {

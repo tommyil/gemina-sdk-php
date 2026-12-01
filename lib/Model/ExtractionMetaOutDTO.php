@@ -508,7 +508,7 @@ class ExtractionMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets extraction_type
      *
-     * @return string|null
+     * @return string
      */
     public function getExtractionType()
     {
@@ -596,7 +596,7 @@ class ExtractionMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets model_type
      *
-     * @return string|null
+     * @return string
      */
     public function getModelType()
     {

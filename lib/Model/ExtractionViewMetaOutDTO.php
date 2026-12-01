@@ -685,7 +685,7 @@ class ExtractionViewMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSeri
     /**
      * Gets extraction_type
      *
-     * @return string|null
+     * @return string
      */
     public function getExtractionType()
     {
@@ -807,7 +807,7 @@ class ExtractionViewMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSeri
     /**
      * Gets model_type
      *
-     * @return string|null
+     * @return string
      */
     public function getModelType()
     {
@@ -868,7 +868,7 @@ class ExtractionViewMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSeri
     /**
      * Gets processing_status
      *
-     * @return string|null
+     * @return string
      */
     public function getProcessingStatus()
     {

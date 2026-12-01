@@ -7,11 +7,13 @@ namespace Gemina\Sdk;
 use Gemina\Sdk\Model\DocumentProcessingResultOutDTO;
 
 /**
- * Thrown when the processDocument() polling deadline is exceeded.
+ * Thrown when the polling deadline (timeoutSeconds) of processDocument(),
+ * addExtractionsAndWait() or waitForProcessingResult() is exceeded before a
+ * terminal status.
  *
- * Carries the correlation ID and the last seen (non-terminal) result so
- * callers can resume polling themselves via
- * `$client->documents()->getDocumentProcessingResultByCorrelationId($id)`.
+ * Carries the correlation ID and the last seen (non-terminal) result. The
+ * request is still running server-side: keep waiting with
+ * `$client->waitForProcessingResult($e->getCorrelationId())`.
  */
 class GeminaTimeoutException extends GeminaException
 {
@@ -22,7 +24,7 @@ class GeminaTimeoutException extends GeminaException
     ) {
         parent::__construct(
             $message ?? sprintf(
-                'Timed out waiting for document processing to finish (correlationId: %s)',
+                'Timed out waiting for document processing to finish (correlationId: %s). The request is still running server-side; resume with waitForProcessingResult() and this correlation ID.',
                 $correlationId,
             ),
         );

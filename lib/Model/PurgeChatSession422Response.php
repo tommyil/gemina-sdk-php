@@ -567,7 +567,7 @@ class PurgeChatSession422Response implements ModelInterface, ArrayAccess, \JsonS
     /**
      * Gets status
      *
-     * @return string|null
+     * @return string
      */
     public function getStatus()
     {

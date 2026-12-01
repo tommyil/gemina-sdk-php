@@ -980,7 +980,7 @@ class SubscriptionOutDTO implements ModelInterface, ArrayAccess, \JsonSerializab
     /**
      * Gets max_data_retention_period
      *
-     * @return string|null
+     * @return string
      */
     public function getMaxDataRetentionPeriod()
     {
@@ -1210,7 +1210,7 @@ class SubscriptionOutDTO implements ModelInterface, ArrayAccess, \JsonSerializab
     /**
      * Gets status
      *
-     * @return string|null
+     * @return string
      */
     public function getStatus()
     {
@@ -1291,7 +1291,7 @@ class SubscriptionOutDTO implements ModelInterface, ArrayAccess, \JsonSerializab
     /**
      * Gets support_level
      *
-     * @return string|null
+     * @return string
      */
     public function getSupportLevel()
     {

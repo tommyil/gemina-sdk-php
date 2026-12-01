@@ -560,7 +560,7 @@ class CreditTransactionOutDTO implements ModelInterface, ArrayAccess, \JsonSeria
     /**
      * Gets meter
      *
-     * @return string|null
+     * @return string
      */
     public function getMeter()
     {
@@ -689,7 +689,7 @@ class CreditTransactionOutDTO implements ModelInterface, ArrayAccess, \JsonSeria
     /**
      * Gets type
      *
-     * @return string|null
+     * @return string
      */
     public function getType()
     {

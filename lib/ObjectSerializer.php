@@ -452,7 +452,19 @@ class ObjectSerializer
                     // Some APIs return a date-time with too high nanosecond
                     // precision for php's DateTime to handle.
                     // With provided regexp 6 digits of microseconds saved
-                    return new \DateTime(self::sanitizeTimestamp($data));
+                    // Gemina: a date-time DateTime can't read is a value the model refuses,
+                    // raised as every other one is: InvalidArgumentException, chaining
+                    // DateTime's own error (a bare \Exception before PHP 8.3,
+                    // DateMalformedStringException from 8.3) (config/templates/php).
+                    try {
+                        return new \DateTime(self::sanitizeTimestamp($data));
+                    } catch (\Exception $unreadable) {
+                        throw new \InvalidArgumentException(
+                            sprintf('Invalid date-time: %s', is_string($data) ? $data : get_debug_type($data)),
+                            0,
+                            $unreadable,
+                        );
+                    }
                 }
             } else {
                 return null;

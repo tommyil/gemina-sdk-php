@@ -564,7 +564,7 @@ class DocumentAddExtractionsOutDTO implements ModelInterface, ArrayAccess, \Json
     /**
      * Gets status
      *
-     * @return string|null
+     * @return string
      */
     public function getStatus()
     {

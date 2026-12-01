@@ -560,7 +560,7 @@ class ExtractionsViewOutDTO implements ModelInterface, ArrayAccess, \JsonSeriali
     /**
      * Gets status
      *
-     * @return string|null
+     * @return string
      */
     public function getStatus()
     {

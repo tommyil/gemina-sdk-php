@@ -468,7 +468,7 @@ class RateCardOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets feature_type
      *
-     * @return string|null
+     * @return string
      */
     public function getFeatureType()
     {
@@ -556,7 +556,7 @@ class RateCardOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets model_type
      *
-     * @return string|null
+     * @return string
      */
     public function getModelType()
     {
@@ -583,7 +583,7 @@ class RateCardOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets operation_type
      *
-     * @return string|null
+     * @return string
      */
     public function getOperationType()
     {

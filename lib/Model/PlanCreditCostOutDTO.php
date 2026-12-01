@@ -458,7 +458,7 @@ class PlanCreditCostOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets feature_type
      *
-     * @return string|null
+     * @return string
      */
     public function getFeatureType()
     {
@@ -546,7 +546,7 @@ class PlanCreditCostOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets model_type
      *
-     * @return string|null
+     * @return string
      */
     public function getModelType()
     {
@@ -573,7 +573,7 @@ class PlanCreditCostOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets operation_type
      *
-     * @return string|null
+     * @return string
      */
     public function getOperationType()
     {
