@@ -349,9 +349,13 @@ class GeminaClient
         $meta = $result->getMeta();
         $correlationId = $meta !== null ? $meta->getCorrelationId() : null;
         if ($correlationId === null || $correlationId === '') {
-            throw new GeminaException(
-                'Server returned a non-terminal response without meta.correlationId.',
-            );
+            // Only an injected apis['documents'] gets here (submitForResult
+            // applies submitDocument's rule 4 with the response); there is no
+            // response to carry.
+            throw new GeminaException(sprintf(
+                'Malformed server response: a submit response with status "%s" has no meta.correlationId',
+                (string) $result->getStatus(),
+            ));
         }
 
         return $this->pollUntilTerminal($correlationId, $result, $options);

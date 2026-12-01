@@ -600,8 +600,10 @@ final class GeminaClientTest extends TestCase
 
         $client = $this->client($documents);
 
+        // An injected API returns only a result: submitDocument's rule 4,
+        // with no response to carry.
         $this->expectException(GeminaException::class);
-        $this->expectExceptionMessage('correlationId');
+        $this->expectExceptionMessage('Malformed server response: a submit response with status "pending" has no meta.correlationId');
         $client->processDocument($this->urlSource(), ['invoice_headers']);
     }
 
