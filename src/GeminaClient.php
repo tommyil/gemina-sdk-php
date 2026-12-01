@@ -984,7 +984,7 @@ class GeminaClient
      * http_errors off, as submitDocument() does, and raises any status
      * outside 200-299 as the ApiException the generated call builds (the 422's
      * typed validation error included), which processDocument() then reads
-     * for the API's failed envelope. A 2xx body is read as a result.
+     * for the API's failed envelope. A 2xx body is read by readResult().
      */
     private function submitForResult(RequestInterface $request): DocumentProcessingResultOutDTO
     {
@@ -997,19 +997,27 @@ class GeminaClient
             throw $this->httpError($request, $response, $content);
         }
 
-        try {
-            $decoded = json_decode($content, false, 512, JSON_THROW_ON_ERROR);
-        } catch (\JsonException $e) {
-            throw new GeminaException(
-                'Server returned a non-JSON response from the document submit endpoint.',
-                0,
-                $e,
-            );
+        return $this->readResult($statusCode, $content);
+    }
+
+    /**
+     * A 2xx submit body as a result, shared by both helpers' submits: a body
+     * that is not a JSON object, or that the result model can't read, throws
+     * the malformed-response GeminaException with the status and the body as
+     * received.
+     */
+    private function readResult(int $status, string $content): DocumentProcessingResultOutDTO
+    {
+        $body = $this->decodeObject($content);
+        if ($body === null) {
+            throw $this->malformed('the submit response body is not a JSON object', $status, $content);
         }
 
-        return $this->expectResult(
-            ObjectSerializer::deserialize($decoded, DocumentProcessingResultOutDTO::class),
-        );
+        try {
+            return $this->expectResult(ObjectSerializer::deserialize($body, DocumentProcessingResultOutDTO::class));
+        } catch (\InvalidArgumentException $modelRejected) {
+            throw $this->malformed('the result model can\'t read the submit response', $status, $content, $modelRejected);
+        }
     }
 
     /**
@@ -1126,18 +1134,9 @@ class GeminaClient
             throw $this->httpError($request, $response, $content);
         }
 
-        $body = $this->decodeObject($content);
-        if ($body === null) {
-            throw $this->malformed('the submit response body is not a JSON object', $status, $content);
-        }
-        if ($this->saysFailed($body)) {
+        $result = $this->readResult($status, $content);
+        if ((string) $result->getStatus() === ResponseStatus::FAILED) {
             throw $this->malformed('a failed submit response without an errors list of objects', $status, $content);
-        }
-
-        try {
-            $result = $this->expectResult(ObjectSerializer::deserialize($body, DocumentProcessingResultOutDTO::class));
-        } catch (\InvalidArgumentException $modelRejected) {
-            throw $this->malformed('the result model can\'t read the submit response', $status, $content, $modelRejected);
         }
 
         if (in_array((string) $result->getStatus(), self::SUCCESSFUL_TERMINAL_STATUSES, true)) {

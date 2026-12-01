@@ -1527,8 +1527,12 @@ final class GeminaClientTest extends TestCase
     /**
      * A failed attempt that ends past the deadline (a poll cut off by the
      * budget, say) is the timeout, even as the third failure in a row.
+     *
+     * Pins a known cross-SDK difference: GeminaTimeoutException's constructor
+     * has no previous-exception slot, so the failure that ran past the
+     * deadline is not chained (getPrevious() is null).
      */
-    public function testAFailedPollThatEndsAfterTheDeadlineIsTheTimeout(): void
+    public function testKnownDifferenceAFailedPollThatEndsAfterTheDeadlineIsTheTimeoutWithNoPrevious(): void
     {
         $documents = $this->mockDocuments();
         $polls = 0;
@@ -1542,8 +1546,13 @@ final class GeminaClientTest extends TestCase
             });
         $client = $this->client($documents);
 
-        $this->expectException(GeminaTimeoutException::class);
-        $client->waitForProcessingResult(self::CORRELATION_ID, ['timeoutSeconds' => 0.3, 'initialIntervalSeconds' => 0.01]);
+        try {
+            $client->waitForProcessingResult(self::CORRELATION_ID, ['timeoutSeconds' => 0.3, 'initialIntervalSeconds' => 0.01]);
+            self::fail('Expected GeminaTimeoutException');
+        } catch (GeminaTimeoutException $e) {
+            self::assertSame(self::CORRELATION_ID, $e->getCorrelationId());
+            self::assertNull($e->getPrevious());
+        }
     }
 
     /** Guard (R2): the first wait honours maxIntervalSeconds too. */
@@ -1756,6 +1765,36 @@ final class GeminaClientTest extends TestCase
             self::assertInstanceOf(\InvalidArgumentException::class, $error->getPrevious());
             self::assertUnreadableDateIsChained($body, $error);
         }
+    }
+
+    /** @return array<string, array{string, bool}> */
+    public static function unreadable2xxSubmitBodies(): array
+    {
+        $html = '<html>gateway</html>';
+        $badData = '{"status":"in_process","errors":[],"meta":{"correlationId":"' . self::ACCEPTED_CORRELATION_ID . '"},"data":{"extractions":1}}';
+
+        return [
+            'not JSON, file' => [$html, false],
+            'not JSON, url' => [$html, true],
+            'data the model refuses, file' => [$badData, false],
+            'data the model refuses, url' => [$badData, true],
+        ];
+    }
+
+    /** A 2xx submit body processDocument can't read is the malformed-response error, with its response. */
+    #[DataProvider('unreadable2xxSubmitBodies')]
+    public function testProcessDocument2xxSubmitBodyItCantReadIsMalformed(string $body, bool $url): void
+    {
+        $client = $this->client(null, submitResponses: [self::json(202, $body)]);
+
+        try {
+            $client->processDocument($url ? new UrlSource(self::SAMPLE_URL) : $this->tempInvoicePath(), ['invoice_headers']);
+            self::fail('Expected GeminaException');
+        } catch (GeminaException $e) {
+            self::assertMalformed($e, 202, $body);
+        }
+        self::assertCount(1, $this->httpHistory);
+        self::assertSame([], $this->sleeps);
     }
 
     // ------------------------------------------------------------------
