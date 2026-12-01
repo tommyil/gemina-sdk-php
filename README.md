@@ -17,7 +17,7 @@ Get your API key from the [Gemina Console](https://console.gemina.co). The clien
 ```php
 use Gemina\Sdk\GeminaClient;
 
-$client = new GeminaClient('YOUR_API_KEY');
+$client = new GeminaClient(getenv('GEMINA_API_KEY'));
 ```
 
 Never ship the API key in browser or mobile code. For browser embedding, mint short-lived session tokens server-side (`POST /v1/sessions/token`) — see [Session tokens](#session-tokens-browser-embedding) below and the Document Intelligence guide at [console.gemina.co/docs](https://console.gemina.co/docs).
@@ -28,32 +28,35 @@ Never ship the API key in browser or mobile code. For browser embedding, mint sh
 
 ```php
 <?php
+// Process a document with Gemina and print the result: php quickstart.php
+require __DIR__ . '/vendor/autoload.php';
 
-require 'vendor/autoload.php';
-
+use Gemina\Sdk\ApiException;
 use Gemina\Sdk\GeminaClient;
+use Gemina\Sdk\GeminaProcessingException;
+use Gemina\Sdk\GeminaTimeoutException;
 
-$client = new GeminaClient(getenv('GEMINA_API_KEY'));
-
-$result = $client->processDocument('invoice.png', ['invoice_headers', 'invoice_line_items']);
-
-echo 'Status:   ', $result->getStatus(), PHP_EOL;
-
-// One extraction per requested type, in no fixed order: pick it by type.
-// getValues() is null when that type failed (a partial result), and a field
-// is null when the invoice doesn't show it; `??` covers all three.
-$headers = null;
-foreach ($result->getData()?->getExtractions() ?? [] as $extraction) {
-    if ($extraction->getMeta()->getExtractionType() === 'invoice_headers') {
-        $headers = $extraction->getValues();
-        break;
-    }
+// Prints the message on stderr and stops.
+function fail(string $message): never
+{
+    fwrite(STDERR, $message . PHP_EOL);
+    exit(1);
 }
 
-// Each field is an object with ->value (plus ->coordinates and ->confidence when available)
-echo 'Supplier: ', $headers['vendorName']->value ?? 'n/a', PHP_EOL;
-echo 'Total:    ', $headers['totalAmount']->value ?? 'n/a', PHP_EOL;
-echo 'Date:     ', $headers['invoiceDate']->value ?? 'n/a', PHP_EOL;
+$apiKey = getenv('GEMINA_API_KEY') ?: fail('Set GEMINA_API_KEY to your Gemina API key.');
+$client = new GeminaClient($apiKey);
+try {
+    $result = $client->processDocument('invoice.pdf', ['invoice_headers', 'invoice_line_items']);
+    echo $result, PHP_EOL;
+} catch (GeminaProcessingException $error) { // Gemina couldn't read the document
+    fail(implode(PHP_EOL, array_filter(array_column($error->getResult()->getErrors() ?? [], 'description'))) ?: $error->getMessage());
+} catch (GeminaTimeoutException $error) { // no result within the SDK's wait
+    fail($error->getMessage());
+} catch (ApiException $error) { // Gemina refused the request: print why
+    $body = json_decode((string) $error->getResponseBody(), true);
+    $reasons = implode(PHP_EOL, array_filter(array_column($body['errors'] ?? [], 'description')));
+    fail($reasons ?: ($error->getCode() ? 'HTTP ' . $error->getCode() : $error->getMessage()));
+}
 ```
 
 Documents reachable by URL work the same way — wrap the URL in `UrlSource`:
@@ -63,7 +66,7 @@ use Gemina\Sdk\UrlSource;
 
 $result = $client->processDocument(
     new UrlSource('https://api.gemina.co/api/v1/users/tutorial-samples/invoice/2/sample-invoice-1.png'),
-    ['invoice_headers'],
+    ['invoice_headers', 'invoice_line_items'],
 );
 ```
 
@@ -76,6 +79,33 @@ A path or `SplFileObject` keeps its name (a symlink its own, not its target's). 
 - `getStatus()` — `success` | `partial` | `empty` (`failed` throws `GeminaProcessingException` instead; `partial` and `empty` still carry usable data and meta).
 - `getData()->getExtractions()` — one entry per requested extraction type, in no fixed order, so select by `getMeta()->getExtractionType()`, never by index. Each has `getValues()`, a map of field name to an object with `value`, `coordinates`, and `confidence` (null when that extraction failed).
 - `getMeta()->getDocumentId()` / `getMeta()->getCorrelationId()` — the stored document's ID and the async request's correlation ID.
+
+To print a few fields instead of the whole result, call `printInvoice($result)` in place of the `echo` and add this function to the script:
+
+```php
+use Gemina\Sdk\Model\DocumentProcessingResultOutDTO;
+
+function printInvoice(DocumentProcessingResultOutDTO $result): void
+{
+    echo 'Status:   ', $result->getStatus(), PHP_EOL;
+
+    // One extraction per requested type, in no fixed order: pick it by type.
+    // getValues() is null when that type failed (a partial result), and a field
+    // is null when the invoice doesn't show it; `??` covers all three.
+    $headers = null;
+    foreach ($result->getData()?->getExtractions() ?? [] as $extraction) {
+        if ($extraction->getMeta()->getExtractionType() === 'invoice_headers') {
+            $headers = $extraction->getValues();
+            break;
+        }
+    }
+
+    // Each field is an object with ->value (plus ->coordinates and ->confidence when available)
+    echo 'Supplier: ', $headers['vendorName']->value ?? 'n/a', PHP_EOL;
+    echo 'Total:    ', $headers['totalAmount']->value ?? 'n/a', PHP_EOL;
+    echo 'Date:     ', $headers['invoiceDate']->value ?? 'n/a', PHP_EOL;
+}
+```
 
 Extraction types:
 
