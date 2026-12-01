@@ -470,26 +470,26 @@ The API's failure envelope throws `GeminaProcessingException`, with any HTTP sta
 
 ### Waiting on a saved request and on search readiness
 
-`waitForProcessingResult()` waits on a correlation id you saved, with the same polling, options and exceptions as `processDocument()`, and submits nothing:
+`waitForProcessingResult()` waits on a correlation id you saved (from `submitDocument()`, or a `GeminaTimeoutException`) and returns the final result. It polls as `processDocument()` does, with the same options and exceptions, on a deadline that starts at the call, and submits nothing:
 
 ```php
 $result = $client->waitForProcessingResult($correlationId, ['timeoutSeconds' => 600]);
 ```
 
-`waitForIndexingReady()` waits until one document is searchable: the exact `externalId` with an `endUserId` (leave it out under a session token pinned to an end user). Readiness is reported only for documents submitted with an `endUserId`, and each poll is a retrieval query, which counts against its rate limit. It returns the query's meta; a document that won't become searchable (`unavailable`), a query without an end user, or the deadline throws `GeminaIndexingException`, whose `getReason()` is a `GeminaIndexingReason` constant:
+`waitForIndexingReady()` waits until search and chat find the documents uploaded with one `externalId` for one end user, and returns the query's `QueryMetaDTO`. Upload them with `endUserId`: readiness is reported only for documents uploaded with one. Leave `endUserId` out of the wait only on a client whose session token is pinned to that end user. Each attempt is one retrieval query, which counts against the retrieval rate limit, and a pair that matches no document keeps waiting until the timeout.
 
 ```php
 use Gemina\Sdk\GeminaIndexingException;
-use Gemina\Sdk\GeminaIndexingReason;
 
 try {
     $client->waitForIndexingReady('inv-42', 'customer-7');
+    // now search or chat over it
 } catch (GeminaIndexingException $e) {
-    if ($e->getReason() === GeminaIndexingReason::TIMEOUT) {
-        // Still preparing: try again later. A wrong externalId/endUserId pair also ends here.
-    }
+    echo $e->getReason(), ': ', $e->getMessage(), "\n"; // a GeminaIndexingReason constant
 }
 ```
+
+`getReason()` is `unavailable` when readiness failed for that scope (a failed extraction, nothing to index, or indexing skipped: it will not become ready, though a search over results already indexed may still work), `no_state` when the query had no end user, `unknown_state` for a state this SDK doesn't know, and `timeout` at the deadline.
 
 ### Polling knobs
 
@@ -505,7 +505,7 @@ $result = $client->processDocument('invoice.png', ['invoice_headers'], [
 
 Other options mirror the endpoint's form fields: `externalId` (defaults to a generated unique ID), `templateId`, `modelType`, `thinking`, `evaluation`, `correction`, `includeCoordinates`, `endUserId`.
 
-If the deadline is exceeded, `GeminaTimeoutException` carries the correlation ID so you can resume polling yourself:
+If the deadline is exceeded, `GeminaTimeoutException` carries the correlation ID so you can resume with `waitForProcessingResult()`:
 
 ```php
 use Gemina\Sdk\GeminaTimeoutException;
@@ -513,9 +513,8 @@ use Gemina\Sdk\GeminaTimeoutException;
 try {
     $result = $client->processDocument('invoice.png', ['invoice_headers'], ['timeoutSeconds' => 30]);
 } catch (GeminaTimeoutException $e) {
-    // Later — or from another process:
-    $result = $client->documents()
-        ->getDocumentProcessingResultByCorrelationId($e->getCorrelationId());
+    // Still processing: wait again on the correlation id (or later, from another process).
+    $result = $client->waitForProcessingResult($e->getCorrelationId());
 }
 ```
 
