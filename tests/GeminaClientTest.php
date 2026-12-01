@@ -1797,6 +1797,44 @@ final class GeminaClientTest extends TestCase
         self::assertSame([], $this->sleeps);
     }
 
+    /**
+     * processDocument's submit follows submitDocument's rules (contract §2,
+     * rules 1-4): a 200 failed body whose errors are not a list of objects is
+     * malformed, not the processing error.
+     */
+    #[DataProvider('submitRoutes')]
+    public function testProcessDocument200FailedWithStringErrorsIsMalformed(bool $url): void
+    {
+        $body = '{"status":"failed","data":null,"meta":{},"errors":["upstream unavailable"]}';
+        $client = $this->client(null, submitResponses: [self::json(200, $body)]);
+
+        try {
+            $client->processDocument($url ? new UrlSource(self::SAMPLE_URL) : $this->tempInvoicePath(), ['invoice_headers']);
+            self::fail('Expected GeminaException');
+        } catch (GeminaException $e) {
+            self::assertMalformed($e, 200, $body);
+        }
+        self::assertCount(1, $this->httpHistory);
+    }
+
+    /** A 200 failed envelope is the processing error with its response, as in submitDocument. */
+    #[DataProvider('submitRoutes')]
+    public function testProcessDocument200FailedEnvelopeRaisesTheProcessingErrorWithItsResponse(bool $url): void
+    {
+        $body = self::failedEnvelope('PROCESSING_ERROR', 'unreadable document');
+        $client = $this->client(null, submitResponses: [self::json(200, $body)]);
+
+        try {
+            $client->processDocument($url ? new UrlSource(self::SAMPLE_URL) : $this->tempInvoicePath(), ['invoice_headers']);
+            self::fail('Expected GeminaProcessingException');
+        } catch (GeminaProcessingException $e) {
+            self::assertSame([200, $body], [$e->getHttpStatus(), $e->getResponseBody()]);
+            self::assertSame('PROCESSING_ERROR', $e->getResult()->getErrors()[0]['error_code']);
+        }
+        self::assertCount(1, $this->httpHistory);
+        self::assertSame([], $this->sleeps);
+    }
+
     // ------------------------------------------------------------------
     // An injected Guzzle client with http_errors off (Astra 5)
     // ------------------------------------------------------------------

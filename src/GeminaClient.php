@@ -273,6 +273,11 @@ class GeminaClient
      * Submit a document via the async endpoints, poll until terminal, and
      * return the typed result. Blocks the calling thread while polling.
      *
+     * The submit's response is read by submitDocument()'s rules (a body it
+     * calls malformed throws the malformed-response GeminaException; the
+     * API's failed envelope throws GeminaProcessingException), then any
+     * status it returns that is not terminal is polled.
+     *
      * Terminal semantics:
      * - "success" | "partial" | "empty": the result is returned (check
      *   getStatus(); partial/empty still carry usable data/meta).
@@ -309,10 +314,10 @@ class GeminaClient
      * @throws GeminaException           Malformed server response / bad input.
      * @throws GeminaProcessingException Terminal "failed" status: the API's
      *                                   failed envelope on the submit, whatever
-     *                                   its HTTP status (with getHttpStatus(),
-     *                                   getResponseBody() and the ApiException as
-     *                                   getPrevious(), as submitDocument()
-     *                                   raises it), or a failed result while
+     *                                   its HTTP status (with getHttpStatus() and
+     *                                   getResponseBody(), and for a status
+     *                                   outside 200-299 the ApiException as
+     *                                   getPrevious()), or a failed result while
      *                                   polling (usually served as HTTP 500).
      * @throws GeminaTimeoutException    Polling deadline exceeded.
      * @throws ApiException              Transport/HTTP errors pass through unwrapped.
@@ -850,8 +855,9 @@ class GeminaClient
     /**
      * processDocument()'s submit: the URL's request built by the generated
      * createWebDocumentProcessingRequestRequest(), the file's by hand, both
-     * sent by submitForResult(). An injected apis['documents'] is called as it
-     * is for the URL (its typed createWebDocumentProcessingRequest()).
+     * sent by submitForResult() and read by submitDocument()'s rules. An
+     * injected apis['documents'] is called as it is for the URL (its typed
+     * createWebDocumentProcessingRequest()), with no response to read.
      *
      * @param string[] $extractionTypes
      * @param array<string, mixed> $options
@@ -981,30 +987,28 @@ class GeminaClient
 
     /**
      * processDocument()'s submit, file or URL: sends the request with
-     * http_errors off, as submitDocument() does, and raises any status
-     * outside 200-299 as the ApiException the generated call builds (the 422's
-     * typed validation error included), which processDocument() then reads
-     * for the API's failed envelope. A 2xx body is read by readResult().
+     * http_errors off, as submitDocument() does. Any status outside 200-299
+     * throws the ApiException the generated call builds (the 422's typed
+     * validation error included), which processDocument() then reads for the
+     * API's failed envelope, chaining it. A 2xx is submitDocument()'s:
+     * acceptSubmission() returns it or throws.
      */
     private function submitForResult(RequestInterface $request): DocumentProcessingResultOutDTO
     {
         $response = $this->send($request, [RequestOptions::HTTP_ERRORS => false]);
 
         $statusCode = $response->getStatusCode();
-        $content = (string) $response->getBody();
-
         if ($statusCode < 200 || $statusCode > 299) {
-            throw $this->httpError($request, $response, $content);
+            throw $this->httpError($request, $response, (string) $response->getBody());
         }
 
-        return $this->readResult($statusCode, $content);
+        return $this->acceptSubmission($request, $response);
     }
 
     /**
-     * A 2xx submit body as a result, shared by both helpers' submits: a body
-     * that is not a JSON object, or that the result model can't read, throws
-     * the malformed-response GeminaException with the status and the body as
-     * received.
+     * A 2xx submit body as a result: a body that is not a JSON object, or
+     * that the result model can't read, throws the malformed-response
+     * GeminaException with the status and the body as received.
      */
     private function readResult(int $status, string $content): DocumentProcessingResultOutDTO
     {
