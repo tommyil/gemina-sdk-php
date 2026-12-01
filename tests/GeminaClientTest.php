@@ -1237,6 +1237,34 @@ final class GeminaClientTest extends TestCase
         self::assertSame('partial', (string) $client->waitForProcessingResult(self::CORRELATION_ID)->getStatus());
     }
 
+    /**
+     * Pins a known cross-SDK difference (contract §2 "One wait schedule"): a
+     * poll failure is each SDK's own, in PHP the generated ApiException. A 200
+     * the result model can't read raises the model's error (the
+     * ObjectSerializer's InvalidArgumentException, unwrapped), which is not
+     * one, so it ends the wait after one poll. C# retries the same body as a
+     * transient failure.
+     */
+    public function testWaitForProcessingResultKnownDifferenceAnUnreadable200PollBodyEndsTheWaitAtOnce(): void
+    {
+        $unreadable = '{"status":"success","errors":[],"meta":{"correlationId":"' . self::CORRELATION_ID . '"},'
+            . '"data":{"extractions":1}}';
+        $client = $this->client(null, submitResponses: [
+            self::json(200, $unreadable),
+            self::json(200, $this->resultJson('success')),
+        ]);
+
+        try {
+            $client->waitForProcessingResult(self::CORRELATION_ID);
+            self::fail('Expected the decoder error');
+        } catch (\InvalidArgumentException $e) {
+            self::assertSame("Invalid array '\\Gemina\\Sdk\\Model\\ExtractionProcessingResultOutDTO[]'", $e->getMessage());
+            self::assertNull($e->getPrevious());
+        }
+        self::assertCount(1, $this->httpHistory, 'one poll; the queued success is never fetched');
+        self::assertEqualsWithDelta([2.0], $this->sleeps, 1e-9);
+    }
+
     // ------------------------------------------------------------------
     // waitForIndexingReady (0.19.0)
     // ------------------------------------------------------------------
