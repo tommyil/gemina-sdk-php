@@ -492,7 +492,7 @@ class DocumentPrimaryViewOutDTO implements ModelInterface, ArrayAccess, \JsonSer
     /**
      * Gets status
      *
-     * @return string
+     * @return string|null
      */
     public function getStatus()
     {

@@ -411,7 +411,7 @@ class FieldDefinitionDTO implements ModelInterface, ArrayAccess, \JsonSerializab
     /**
      * Gets type
      *
-     * @return string
+     * @return string|null
      */
     public function getType()
     {

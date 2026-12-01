@@ -444,7 +444,7 @@ class UsageBreakdownOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets feature_type
      *
-     * @return string
+     * @return string|null
      */
     public function getFeatureType()
     {
@@ -471,7 +471,7 @@ class UsageBreakdownOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets model_type
      *
-     * @return string
+     * @return string|null
      */
     public function getModelType()
     {
@@ -498,7 +498,7 @@ class UsageBreakdownOutDTO implements ModelInterface, ArrayAccess, \JsonSerializ
     /**
      * Gets operation_type
      *
-     * @return string
+     * @return string|null
      */
     public function getOperationType()
     {

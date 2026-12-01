@@ -484,7 +484,7 @@ class ViewMetaOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets sort_method
      *
-     * @return string
+     * @return string|null
      */
     public function getSortMethod()
     {

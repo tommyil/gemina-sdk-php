@@ -336,7 +336,7 @@ class ColumnDefinitionDTO implements ModelInterface, ArrayAccess, \JsonSerializa
     /**
      * Gets type
      *
-     * @return string
+     * @return string|null
      */
     public function getType()
     {

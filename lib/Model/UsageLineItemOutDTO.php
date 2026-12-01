@@ -425,7 +425,7 @@ class UsageLineItemOutDTO implements ModelInterface, ArrayAccess, \JsonSerializa
     /**
      * Gets feature_type
      *
-     * @return string
+     * @return string|null
      */
     public function getFeatureType()
     {
@@ -452,7 +452,7 @@ class UsageLineItemOutDTO implements ModelInterface, ArrayAccess, \JsonSerializa
     /**
      * Gets model_type
      *
-     * @return string
+     * @return string|null
      */
     public function getModelType()
     {
@@ -479,7 +479,7 @@ class UsageLineItemOutDTO implements ModelInterface, ArrayAccess, \JsonSerializa
     /**
      * Gets operation_type
      *
-     * @return string
+     * @return string|null
      */
     public function getOperationType()
     {

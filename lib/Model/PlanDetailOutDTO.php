@@ -952,7 +952,7 @@ class PlanDetailOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets max_data_retention_period
      *
-     * @return string
+     * @return string|null
      */
     public function getMaxDataRetentionPeriod()
     {
@@ -1263,7 +1263,7 @@ class PlanDetailOutDTO implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets support_level
      *
-     * @return string
+     * @return string|null
      */
     public function getSupportLevel()
     {

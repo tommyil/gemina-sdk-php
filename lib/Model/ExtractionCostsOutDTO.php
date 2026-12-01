@@ -558,7 +558,7 @@ class ExtractionCostsOutDTO implements ModelInterface, ArrayAccess, \JsonSeriali
     /**
      * Gets status
      *
-     * @return string
+     * @return string|null
      */
     public function getStatus()
     {

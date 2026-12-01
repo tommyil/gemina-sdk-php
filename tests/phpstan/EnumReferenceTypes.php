@@ -14,9 +14,13 @@ use Gemina\Sdk\Model\UploadExtractionTypeEnum;
  * PHPStan probe, never run: a generated getter or setter for a property whose
  * schema references a string enum reads and takes the enum's string value
  * (the serializer passes the matched string, or the unknown sentinel), so
- * ordinary string code against it must pass static analysis. A required,
- * non-nullable one is a string; an optional or nullable one is string|null;
- * an array of them is string[]|null (a model built without it holds null).
+ * ordinary string code against it must pass static analysis. Its getter
+ * reads string|null when the property is optional or nullable, or has no
+ * default (a model built without it holds null, as a fresh
+ * DocumentProcessingResultOutDTO's status does), and string only for a
+ * required, non-nullable one with a default. Its setter takes string, or
+ * string|null for an optional or nullable one. An array of them is
+ * string[]|null (a model built without it holds null).
  * Analysed at level 9 by phpstan.neon.dist.
  */
 final class EnumReferenceTypes
@@ -36,10 +40,21 @@ final class EnumReferenceTypes
         return in_array($result->getStatus(), [ResponseStatus::SUCCESS, ResponseStatus::PARTIAL, ResponseStatus::_EMPTY], true);
     }
 
-    /** Required and not nullable: used as a string directly. */
+    /**
+     * Required, but without a default: null-checked before string use, since
+     * a model built without it holds null (strtolower() refuses null).
+     */
     public static function lowered(DocumentProcessingResultOutDTO $result): string
     {
-        return strtolower($result->getStatus());
+        $status = $result->getStatus();
+
+        return $status === null ? 'unset' : strtolower($status);
+    }
+
+    /** A fresh model, from the public constructor: its status is null. */
+    public static function freshLowered(): string
+    {
+        return self::lowered(new DocumentProcessingResultOutDTO());
     }
 
     /** Optional: null-checked before string use. */

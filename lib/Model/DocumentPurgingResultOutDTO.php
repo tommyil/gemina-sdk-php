@@ -553,7 +553,7 @@ class DocumentPurgingResultOutDTO implements ModelInterface, ArrayAccess, \JsonS
     /**
      * Gets status
      *
-     * @return string
+     * @return string|null
      */
     public function getStatus()
     {
