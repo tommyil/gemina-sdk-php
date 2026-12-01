@@ -466,7 +466,30 @@ $correlationId = $accepted->getMeta()->getCorrelationId(); // save it
 $result = $client->documents()->getDocumentProcessingResultByCorrelationId($correlationId);
 ```
 
-The API's failure envelope throws `GeminaProcessingException`, and any other HTTP error the generated `ApiException` (for a 422, with the FastAPI validation error as `getResponseObject()`). That differs from `processDocument()`, which maps any failed HTTP response body: a 500 `{"status":"failed","errors":["upstream unavailable"]}` (no list of error objects) is an `ApiException` here and a `GeminaProcessingException` there. The SDK's own exceptions from a submit also carry `getHttpStatus()` and `getResponseBody()`, the response exactly as received.
+The API's failure envelope throws `GeminaProcessingException`, with any HTTP status and with or without `meta`, and any other HTTP error the generated `ApiException` (for a 422, with the FastAPI validation error as `getResponseObject()`). `processDocument()` reads its submit's failure the same way; only its polling keeps its own reading. The SDK's own exceptions from a submit also carry `getHttpStatus()` and `getResponseBody()`, the response exactly as received.
+
+### Waiting on a saved request and on search readiness
+
+`waitForProcessingResult()` waits on a correlation id you saved, with the same polling, options and exceptions as `processDocument()`, and submits nothing:
+
+```php
+$result = $client->waitForProcessingResult($correlationId, ['timeoutSeconds' => 600]);
+```
+
+`waitForIndexingReady()` waits until one document is searchable: the exact `externalId` with an `endUserId` (leave it out under a session token pinned to an end user). Readiness is reported only for documents submitted with an `endUserId`, and each poll is a retrieval query, which counts against its rate limit. It returns the query's meta; a document that won't become searchable (`unavailable`), a query without an end user, or the deadline throws `GeminaIndexingException`, whose `getReason()` is a `GeminaIndexingReason` constant:
+
+```php
+use Gemina\Sdk\GeminaIndexingException;
+use Gemina\Sdk\GeminaIndexingReason;
+
+try {
+    $client->waitForIndexingReady('inv-42', 'customer-7');
+} catch (GeminaIndexingException $e) {
+    if ($e->getReason() === GeminaIndexingReason::TIMEOUT) {
+        // Still preparing: try again later. A wrong externalId/endUserId pair also ends here.
+    }
+}
+```
 
 ### Polling knobs
 
