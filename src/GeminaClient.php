@@ -1132,7 +1132,8 @@ class GeminaClient
      *   exists before the submit returns, so it won't appear later.
      * - 403 ACCESS_DENIED_ERROR or IP_NOT_ALLOWED: the API key is rejected
      *   (revoked, unknown or not allowed) or the source IP is outside its
-     *   allowlist. This client keeps sending the same key from the same IP.
+     *   allowlist. The first one ends the wait, which doesn't poll on in the
+     *   hope that the key or the IP changes.
      *
      * Both bodies also say "failed" with a meta object, so they are recognised
      * before the failed result is. The same status without one of its codes
