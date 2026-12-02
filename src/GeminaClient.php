@@ -69,8 +69,17 @@ class GeminaClient
     private const DEFAULT_MAX_INTERVAL_SECONDS = 15.0;
     private const BACKOFF_MULTIPLIER = 1.5;
     private const MAX_CONSECUTIVE_POLL_FAILURES = 3;
-    /** The error code of the poll's 404 for a correlation that is missing or not the caller's. */
-    private const CORRELATION_NOT_FOUND = 'CORRELATION_NOT_FOUND_ERROR';
+    /**
+     * The poll errors that are final, by HTTP status: the error codes that
+     * make an envelope with that status one (see isFinalPollFailure()).
+     */
+    private const FINAL_POLL_FAILURE_CODES = [
+        // A correlation that is missing or not this API key's.
+        404 => ['CORRELATION_NOT_FOUND_ERROR'],
+        // The API key rejected: revoked, unknown or not allowed, or the
+        // source IP outside its allowlist.
+        403 => ['ACCESS_DENIED_ERROR', 'IP_NOT_ALLOWED'],
+    ];
     /**
      * Guzzle's curl handler sets its timeout in whole milliseconds, and reads
      * 0 as no timeout at all: a budget under 1 ms is sent as 1 ms.
@@ -329,7 +338,9 @@ class GeminaClient
      *                                   consecutive failures. The poll's 404 for a
      *                                   correlation that is missing or not this API
      *                                   key's (error code CORRELATION_NOT_FOUND_ERROR)
-     *                                   is rethrown at once.
+     *                                   and its 403 for a rejected API key (error
+     *                                   code ACCESS_DENIED_ERROR or IP_NOT_ALLOWED)
+     *                                   are rethrown at once.
      */
     public function processDocument(
         string|\SplFileObject|UrlSource $source,
@@ -454,7 +465,10 @@ class GeminaClient
      *                                   ones, rethrown unchanged; the 404 for a
      *                                   correlation that is missing or not this
      *                                   API key's (error code
-     *                                   CORRELATION_NOT_FOUND_ERROR) at once.
+     *                                   CORRELATION_NOT_FOUND_ERROR) and the 403
+     *                                   for a rejected API key (error code
+     *                                   ACCESS_DENIED_ERROR or IP_NOT_ALLOWED) at
+     *                                   once.
      */
     public function waitForProcessingResult(string $correlationId, array $options = []): DocumentProcessingResultOutDTO
     {
@@ -668,20 +682,20 @@ class GeminaClient
                             [404 => FoundationDTO::class, 422 => HTTPValidationError::class],
                         ));
                 } catch (ApiException $e) {
-                    // The lookup failure stays the HTTP error, which ends the
-                    // loop at once. A terminal failed result served as an HTTP
-                    // error is not transient either: the processing error
+                    // A final poll failure stays the HTTP error, which ends
+                    // the loop at once. A terminal failed result served as an
+                    // HTTP error is not transient either: the processing error
                     // leaves the loop at once.
-                    throw $this->isLookupFailure($e) ? $e : ($this->failedResultException($e) ?? $e);
+                    throw $this->isFinalPollFailure($e) ? $e : ($this->failedResultException($e) ?? $e);
                 }
             },
             fn (DocumentProcessingResultOutDTO $result): bool => $this->isTerminal($result),
             fn (?DocumentProcessingResultOutDTO $last): GeminaTimeoutException => new GeminaTimeoutException($correlationId, $last),
             $initialResult,
             $options,
-            // A closure, not $this->isLookupFailure(...): PHP 8.1 segfaults on
-            // that first-class callable here (the full suite exits 139).
-            fn (ApiException $e): bool => $this->isLookupFailure($e),
+            // A closure, not $this->isFinalPollFailure(...): PHP 8.1 segfaults
+            // on that first-class callable here (the full suite exits 139).
+            fn (ApiException $e): bool => $this->isFinalPollFailure($e),
         ));
     }
 
@@ -1137,21 +1151,32 @@ class GeminaClient
     }
 
     /**
-     * The poll's 404 for a correlation that is missing or not this API key's
-     * (contract §2 step 4a): a JSON object whose errors list holds a
-     * CORRELATION_NOT_FOUND_ERROR. Its body also says "failed" with a meta
-     * object, so it is recognised before the failed result is. Any other 404
-     * (a failed result replayed with its own status, a proxy's) is not it.
+     * A poll error that no retry within this wait can change (contract §2
+     * steps 3 and 4a), recognised by its HTTP status and an error code in a
+     * JSON object's errors list (FINAL_POLL_FAILURE_CODES):
+     *
+     * - 404 CORRELATION_NOT_FOUND_ERROR: the correlation is missing or not
+     *   this API key's. The API reads it from the primary database, where it
+     *   exists before the submit returns, so it won't appear later.
+     * - 403 ACCESS_DENIED_ERROR or IP_NOT_ALLOWED: the API key is rejected
+     *   (revoked, unknown or not allowed) or the source IP is outside its
+     *   allowlist. This client keeps sending the same key from the same IP.
+     *
+     * Both bodies also say "failed" with a meta object, so they are recognised
+     * before the failed result is. The same status without one of its codes
+     * (a failed result replayed with its own status, a proxy's page) is not a
+     * final failure.
      */
-    private function isLookupFailure(ApiException $e): bool
+    private function isFinalPollFailure(ApiException $e): bool
     {
+        $codes = self::FINAL_POLL_FAILURE_CODES[$e->getCode()] ?? null;
         $body = $e->getResponseBody();
-        $decoded = $e->getCode() === 404 && is_string($body) ? $this->decodeObject($body) : null;
+        $decoded = $codes !== null && is_string($body) ? $this->decodeObject($body) : null;
         if ($decoded === null || !$this->isListOfObjects($decoded->errors ?? null)) {
             return false;
         }
         foreach ($decoded->errors as $error) {
-            if (($error->error_code ?? null) === self::CORRELATION_NOT_FOUND) {
+            if (in_array($error->error_code ?? null, $codes, true)) {
                 return true;
             }
         }

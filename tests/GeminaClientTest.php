@@ -1976,6 +1976,108 @@ final class GeminaClientTest extends TestCase
     }
 
     // ------------------------------------------------------------------
+    // The credential rejection (round 3, #1): the poll's 403 for a rejected
+    // API key is the native HTTP error, at once, like the lookup 404. Its
+    // meta is an object with null fields, so the failed-result reading alone
+    // took it for the processing error.
+    // ------------------------------------------------------------------
+
+    /** The API's 403 for a revoked or unknown key, as production sends it (no detail). */
+    private const REVOKED_KEY_403_BODY = '{"servedAt":"2026-12-02T10:00:00.000000","servedAtTimestamp":1796205600.0,'
+        . '"createdAt":null,"createdAtTimestamp":null,"status":"failed",'
+        . '"meta":{"externalId":null,"correlationId":null,"userId":null},"data":null,'
+        . '"errors":[{"error_code":"ACCESS_DENIED_ERROR","description":"Access Denied: API Key has been revoked or expired.'
+        . ' Create a key at https://console.gemina.co/api-keys"}]}';
+
+    /** The API's 403 for a source IP outside the key's allowlist: the same envelope, another code. */
+    private const IP_NOT_ALLOWED_403_BODY = '{"servedAt":"2026-12-02T10:00:00.000000","servedAtTimestamp":1796205600.0,'
+        . '"createdAt":null,"createdAtTimestamp":null,"status":"failed",'
+        . '"meta":{"externalId":null,"correlationId":null,"userId":null},"data":null,'
+        . '"errors":[{"error_code":"IP_NOT_ALLOWED","description":"IP Not Allowed: Access Denied: source IP not in this API'
+        . ' key\'s IP allowlist. Add the IP to the allowlist or disable it. Manage keys at https://console.gemina.co/api-keys"}]}';
+
+    /** @return array<string, array{string}> */
+    public static function credentialRejections(): array
+    {
+        return ['revoked key' => [self::REVOKED_KEY_403_BODY], 'IP not allowed' => [self::IP_NOT_ALLOWED_403_BODY]];
+    }
+
+    /** The credential rejection itself: the ApiException the poll built, not the processing error. */
+    private static function assertCredentialRejection(\Throwable $outcome, string $body): void
+    {
+        self::assertSame(ApiException::class, get_class($outcome), $outcome->getMessage());
+        self::assertSame([403, $body], [$outcome->getCode(), $outcome->getResponseBody()]);
+    }
+
+    #[DataProvider('credentialRejections')]
+    public function testWaitForProcessingResultRaisesTheCredentialRejection403AtOnce(string $body): void
+    {
+        $client = $this->client(null, submitResponses: [
+            self::json(403, $body),
+            self::json(200, $this->resultJson('success')),
+        ]);
+
+        try {
+            $client->waitForProcessingResult(self::CORRELATION_ID);
+            self::fail('Expected ApiException');
+        } catch (\Throwable $e) {
+            self::assertCredentialRejection($e, $body);
+        }
+        self::assertCount(1, $this->httpHistory, 'one poll; the queued success is never fetched');
+    }
+
+    #[DataProvider('credentialRejections')]
+    public function testProcessDocumentRaisesTheCredentialRejection403OnItsFirstPollAtOnce(string $body): void
+    {
+        $client = $this->client(null, submitResponses: [
+            self::json(202, self::ACCEPTED_BODY),
+            self::json(403, $body),
+            self::json(200, $this->resultJson('success')),
+        ]);
+
+        try {
+            $client->processDocument(new UrlSource(self::SAMPLE_URL), ['invoice_headers']);
+            self::fail('Expected ApiException');
+        } catch (\Throwable $e) {
+            self::assertCredentialRejection($e, $body);
+        }
+        self::assertCount(2, $this->httpHistory, 'the submit and one poll');
+    }
+
+    /** Guard: a failed result served as 403 under another code is still the processing error. */
+    public function testGuardAFailedResultServedAs403UnderAnotherCodeIsTheProcessingError(): void
+    {
+        $client = $this->client(null, submitResponses: [
+            self::json(403, self::failedEnvelope('EXTRACTION_ERROR', 'could not read the document')),
+            self::json(200, $this->resultJson('success')),
+        ]);
+
+        try {
+            $client->waitForProcessingResult(self::CORRELATION_ID);
+            self::fail('Expected GeminaProcessingException');
+        } catch (GeminaProcessingException $e) {
+            self::assertSame(self::ACCEPTED_CORRELATION_ID, $e->getResult()->getMeta()?->getCorrelationId());
+        }
+        self::assertCount(1, $this->httpHistory);
+    }
+
+    /** Guard: a 403 without the envelope (a proxy's page) stays transient: the third is rethrown. */
+    public function testGuardA403WithoutTheEnvelopeIsRetriedAndTheThirdRethrown(): void
+    {
+        $page = static fn (int $n): Response => new Response(403, ['Content-Type' => 'text/html'], "<html>Forbidden {$n}</html>");
+        $client = $this->client(null, submitResponses: [$page(1), $page(2), $page(3), self::json(200, $this->resultJson('success'))]);
+
+        try {
+            $client->waitForProcessingResult(self::CORRELATION_ID);
+            self::fail('Expected ApiException');
+        } catch (\Throwable $e) {
+            self::assertSame(ApiException::class, get_class($e), $e->getMessage());
+            self::assertSame([403, '<html>Forbidden 3</html>'], [$e->getCode(), $e->getResponseBody()]);
+        }
+        self::assertCount(3, $this->httpHistory);
+    }
+
+    // ------------------------------------------------------------------
     // A readiness query answered 200 with no meta (round 2, S2)
     // ------------------------------------------------------------------
 
