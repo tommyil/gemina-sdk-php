@@ -427,7 +427,16 @@ class GeminaClient
             )
             : $this->fileSubmitRequest($this->toFileObject($source), $extractionTypes, $externalId, $options);
 
-        return $this->acceptSubmission($request, $this->send($request, [RequestOptions::HTTP_ERRORS => false]));
+        try {
+            $response = $this->send($request, [RequestOptions::HTTP_ERRORS => false]);
+        } catch (ApiException $e) {
+            // An HTTP client whose handler throws for an error status (a
+            // RequestException with the response) raises before
+            // acceptSubmission() sees a response.
+            throw $this->submitError($e);
+        }
+
+        return $this->acceptSubmission($request, $response);
     }
 
     /**
@@ -907,9 +916,21 @@ class GeminaClient
         try {
             return $this->expectResult($this->documents()->createWebDocumentProcessingRequest($upload));
         } catch (ApiException $e) {
-            $body = $e->getResponseBody();
-            throw (is_string($body) ? $this->failedEnvelopeException($e->getCode(), $body, $e) : null) ?? $e;
+            throw $this->submitError($e);
         }
+    }
+
+    /**
+     * A submit's ApiException raised before the facade read a response,
+     * read by submitDocument()'s failed-envelope rule: for the API's failed
+     * envelope, the processing error chaining it; otherwise the ApiException
+     * itself.
+     */
+    private function submitError(ApiException $e): \Throwable
+    {
+        $body = $e->getResponseBody();
+
+        return (is_string($body) ? $this->failedEnvelopeException($e->getCode(), $body, $e) : null) ?? $e;
     }
 
     /** @param array<string, mixed> $options */

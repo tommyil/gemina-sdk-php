@@ -19,9 +19,11 @@ use Gemina\Sdk\SdkVersion;
 use Gemina\Sdk\UrlSource;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Middleware;
+use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -1150,6 +1152,67 @@ final class GeminaClientTest extends TestCase
             self::assertSame($invalid, $e);
         }
         self::assertSame([], $this->httpHistory);
+    }
+
+    /** @return array<string, array{string, bool}> */
+    public static function submitHelpersAndRoutes(): array
+    {
+        return [
+            'processDocument, file' => ['processDocument', false],
+            'processDocument, url' => ['processDocument', true],
+            'submitDocument, file' => ['submitDocument', false],
+            'submitDocument, url' => ['submitDocument', true],
+        ];
+    }
+
+    /**
+     * Regression (2b7a2bc): a Guzzle handler that throws RequestException
+     * with the API's failed envelope reaches the facade as the ApiException
+     * send() builds, before any response is read; processDocument lost the
+     * catch that read it. Both helpers read that ApiException's body by the
+     * submit rule: the envelope is the processing error, chaining it; any
+     * other body rethrows it.
+     */
+    #[DataProvider('submitHelpersAndRoutes')]
+    public function testSubmitHandlerThrowingTheFailedEnvelopeRaisesTheProcessingError(string $helper, bool $url): void
+    {
+        $body = self::failedEnvelope('CONFLICT_ERROR', 'extraction types do not match the guide', null);
+        $error = $this->submitThrowing(self::json(409, $body), $helper, $url);
+
+        self::assertInstanceOf(GeminaProcessingException::class, $error);
+        self::assertSame(409, $error->getHttpStatus());
+        self::assertSame($body, $error->getResponseBody());
+        $native = $error->getPrevious();
+        self::assertInstanceOf(ApiException::class, $native);
+        self::assertSame(409, $native->getCode());
+        self::assertSame($body, $native->getResponseBody());
+        self::assertStringContainsString('handler conflict', $native->getMessage());
+        self::assertCount(1, $this->httpHistory);
+        self::assertSame([], $this->sleeps);
+
+        $other = '{"detail":"conflict"}';
+        $error = $this->submitThrowing(self::json(409, $other), $helper, $url);
+        self::assertSame(ApiException::class, get_class($error));
+        self::assertSame(409, $error->getCode());
+        self::assertSame($other, $error->getResponseBody());
+        self::assertStringContainsString('handler conflict', $error->getMessage());
+        self::assertNull($error->getPrevious());
+    }
+
+    /** One $helper submit whose handler rejects with a RequestException carrying $response: what it threw. */
+    private function submitThrowing(Response $response, string $helper, bool $url): mixed
+    {
+        $client = $this->client(null, submitResponses: [
+            static fn (RequestInterface $request) => Create::rejectionFor(new RequestException('handler conflict', $request, $response)),
+        ]);
+        $source = $url ? new UrlSource(self::SAMPLE_URL) : $this->tempInvoicePath();
+        try {
+            return $helper === 'processDocument'
+                ? $client->processDocument($source, ['invoice_headers'])
+                : $client->submitDocument($source, ['invoice_headers']);
+        } catch (\Throwable $e) {
+            return $e; // the test asserts on whatever was thrown
+        }
     }
 
     /**
