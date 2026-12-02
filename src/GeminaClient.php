@@ -1144,13 +1144,14 @@ class GeminaClient
     }
 
     /**
-     * A poll error that no retry within this wait can change (contract §2
+     * A poll error that ends the wait at once, by policy (contract §2
      * steps 3 and 4a), recognised by its HTTP status and an error code in a
      * JSON object's errors list (FINAL_POLL_FAILURE_CODES):
      *
      * - 404 CORRELATION_NOT_FOUND_ERROR: the correlation is missing or not
-     *   this API key's. The API reads it from the primary database, where it
-     *   exists before the submit returns, so it won't appear later.
+     *   this API key's. The first one ends the wait: an accepted correlation
+     *   is already in the primary database the API reads, and the wait
+     *   doesn't poll on in the hope that another key reaches it.
      * - 403 ACCESS_DENIED_ERROR or IP_NOT_ALLOWED: the API key is rejected
      *   (revoked, unknown or not allowed) or the source IP is outside its
      *   allowlist. The first one ends the wait, which doesn't poll on in the
