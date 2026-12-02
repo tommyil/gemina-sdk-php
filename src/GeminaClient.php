@@ -351,13 +351,7 @@ class GeminaClient
             throw new GeminaException('extractionTypes must be a non-empty list.');
         }
 
-        try {
-            $result = $this->submit($source, $extractionTypes, $options);
-        } catch (ApiException $e) {
-            $body = $e->getResponseBody();
-            throw (is_string($body) ? $this->failedEnvelopeException($e->getCode(), $body, $e) : null) ?? $e;
-        }
-
+        $result = $this->submit($source, $extractionTypes, $options);
         if ($this->isTerminal($result)) {
             return $this->finalize($result);
         }
@@ -365,9 +359,9 @@ class GeminaClient
         $meta = $result->getMeta();
         $correlationId = $meta !== null ? $meta->getCorrelationId() : null;
         if ($correlationId === null || $correlationId === '') {
-            // Only an injected apis['documents'] gets here (submitForResult
-            // applies submitDocument's rule 4 with the response); there is no
-            // response to carry.
+            // Only an injected apis['documents'] gets here (submitDocument
+            // applies its rule 4 with the response); there is no response to
+            // carry.
             throw new GeminaException(sprintf(
                 'Malformed server response: a submit response with status "%s" has no meta.correlationId',
                 (string) $result->getStatus(),
@@ -393,7 +387,8 @@ class GeminaClient
      *   throws GeminaException (malformed server response).
      * - The API's failed envelope (status "failed" with an errors list of
      *   objects), whatever the HTTP status: throws GeminaProcessingException
-     *   carrying the result.
+     *   carrying the result; for a status outside 200-299, the ApiException
+     *   the generated client builds for it is its getPrevious().
      * - Any other status outside 200-299: throws ApiException, as the
      *   generated client builds it.
      * - A 2xx body that is not a JSON object, says "failed" without an errors
@@ -891,11 +886,10 @@ class GeminaClient
     }
 
     /**
-     * processDocument()'s submit: the URL's request built by the generated
-     * createWebDocumentProcessingRequestRequest(), the file's by hand, both
-     * sent by submitForResult() and read by submitDocument()'s rules. An
-     * injected apis['documents'] is called as it is for the URL (its typed
-     * createWebDocumentProcessingRequest()), with no response to read.
+     * processDocument()'s submit: submitDocument(). An injected
+     * apis['documents'] is called as it is for the URL (its typed
+     * createWebDocumentProcessingRequest()), with no response to read; the
+     * ApiException that call raises is read by the same failed-envelope rule.
      *
      * @param string[] $extractionTypes
      * @param array<string, mixed> $options
@@ -905,19 +899,17 @@ class GeminaClient
         array $extractionTypes,
         array $options,
     ): DocumentProcessingResultOutDTO {
-        $externalId = $this->externalId($options);
-
-        if ($source instanceof UrlSource) {
-            $upload = $this->webUpload($source, $extractionTypes, $externalId, $options);
-
-            return isset($this->injectedApis['documents'])
-                ? $this->expectResult($this->documents()->createWebDocumentProcessingRequest($upload))
-                : $this->submitForResult($this->documents()->createWebDocumentProcessingRequestRequest($upload));
+        if (!$source instanceof UrlSource || !isset($this->injectedApis['documents'])) {
+            return $this->submitDocument($source, $extractionTypes, $options);
         }
 
-        return $this->submitForResult(
-            $this->fileSubmitRequest($this->toFileObject($source), $extractionTypes, $externalId, $options),
-        );
+        $upload = $this->webUpload($source, $extractionTypes, $this->externalId($options), $options);
+        try {
+            return $this->expectResult($this->documents()->createWebDocumentProcessingRequest($upload));
+        } catch (ApiException $e) {
+            $body = $e->getResponseBody();
+            throw (is_string($body) ? $this->failedEnvelopeException($e->getCode(), $body, $e) : null) ?? $e;
+        }
     }
 
     /** @param array<string, mixed> $options */
@@ -1021,26 +1013,6 @@ class GeminaClient
             $headers,
             $body,
         );
-    }
-
-    /**
-     * processDocument()'s submit, file or URL: sends the request with
-     * http_errors off, as submitDocument() does. Any status outside 200-299
-     * throws the ApiException the generated call builds (the 422's typed
-     * validation error included), which processDocument() then reads for the
-     * API's failed envelope, chaining it. A 2xx is submitDocument()'s:
-     * acceptSubmission() returns it or throws.
-     */
-    private function submitForResult(RequestInterface $request): DocumentProcessingResultOutDTO
-    {
-        $response = $this->send($request, [RequestOptions::HTTP_ERRORS => false]);
-
-        $statusCode = $response->getStatusCode();
-        if ($statusCode < 200 || $statusCode > 299) {
-            throw $this->httpError($request, $response, (string) $response->getBody());
-        }
-
-        return $this->acceptSubmission($request, $response);
     }
 
     /**
@@ -1186,13 +1158,15 @@ class GeminaClient
 
     /**
      * submitDocument()'s rule for its response, read from the body as
-     * received, before the result model reads it (contract §2): the API's
-     * failed envelope throws GeminaProcessingException; any other status
-     * outside 200-299 throws ApiException, as the generated client builds it;
-     * a 2xx body that is not a JSON object, says "failed", or can't be read as
-     * a result throws the malformed-response GeminaException. Then the submit
-     * rule: the three successful terminal statuses return, and every other
-     * status needs meta.correlationId.
+     * received, before the result model reads it (contract §2): any status
+     * outside 200-299 is the ApiException the generated client builds for it
+     * (the 422's typed validation error included); the API's failed envelope
+     * throws GeminaProcessingException, chaining that ApiException; any other
+     * status outside 200-299 throws the ApiException itself; a 2xx body that
+     * is not a JSON object, says "failed", or can't be read as a result throws
+     * the malformed-response GeminaException. Then the submit rule: the three
+     * successful terminal statuses return, and every other status needs
+     * meta.correlationId.
      */
     private function acceptSubmission(
         RequestInterface $request,
@@ -1201,13 +1175,13 @@ class GeminaClient
         $status = $response->getStatusCode();
         $content = (string) $response->getBody();
 
-        $failure = $this->failedEnvelopeException($status, $content);
+        $httpError = $status < 200 || $status > 299 ? $this->httpError($request, $response, $content) : null;
+        $failure = $this->failedEnvelopeException($status, $content, $httpError);
         if ($failure !== null) {
             throw $failure;
         }
-
-        if ($status < 200 || $status > 299) {
-            throw $this->httpError($request, $response, $content);
+        if ($httpError !== null) {
+            throw $httpError;
         }
 
         $result = $this->readResult($status, $content);
@@ -1236,7 +1210,7 @@ class GeminaClient
      * sent with any HTTP status and with meta null or not. Its result is read
      * from a copy in which a missing data is null and a missing or null meta
      * is {}; the error keeps the body as received, and $previous (the
-     * ApiException processDocument()'s submit raised for it). A copy the
+     * ApiException for a status outside 200-299, null for a 2xx). A copy the
      * result model still rejects gives the malformed-response GeminaException
      * instead. Null for any other body.
      */

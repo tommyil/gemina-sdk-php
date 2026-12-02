@@ -1093,6 +1093,66 @@ final class GeminaClientTest extends TestCase
     // ------------------------------------------------------------------
 
     /**
+     * submitDocument chains the native ApiException for a failed envelope on
+     * an HTTP error, as processDocument does (both read the submit with one
+     * rule); a 2xx envelope has none to chain.
+     */
+    #[DataProvider('submitRoutes')]
+    public function testSubmitDocumentFailedEnvelopeOnAnHttpErrorChainsTheApiException(bool $url): void
+    {
+        $body = self::failedEnvelope('CONFLICT_ERROR', 'extraction types do not match the guide', null);
+        $error = $this->submitAgainst(self::json(409, $body), $url);
+
+        self::assertInstanceOf(GeminaProcessingException::class, $error);
+        self::assertSame(409, $error->getHttpStatus());
+        $native = $error->getPrevious();
+        self::assertInstanceOf(ApiException::class, $native);
+        self::assertSame(409, $native->getCode());
+        self::assertSame($body, $native->getResponseBody());
+        self::assertSame(['application/json'], $native->getResponseHeaders()['Content-Type']);
+
+        $accepted = $this->submitAgainst(self::json(200, self::failedEnvelope('PROCESSING_ERROR', 'unreadable document')), $url);
+        self::assertInstanceOf(GeminaProcessingException::class, $accepted);
+        self::assertNull($accepted->getPrevious());
+    }
+
+    /**
+     * An injected apis['documents'] URL submit is called as it is, so its
+     * typed call raises the ApiException before the facade sees a response:
+     * processDocument still reads that error's body by the submit rule (the
+     * envelope is the processing error, chaining it) and rethrows any other
+     * error unchanged.
+     */
+    public function testProcessDocumentInjectedUrlSubmitErrorReadsByTheSubmitRule(): void
+    {
+        $body = self::failedEnvelope('CONFLICT_ERROR', 'extraction types do not match the guide', null);
+        $conflict = new ApiException('[409] Client error', 409, ['Content-Type' => ['application/json']], $body);
+        $documents = $this->mockDocuments();
+        $documents->method('createWebDocumentProcessingRequest')->willThrowException($conflict);
+        $documents->expects(self::never())->method('getDocumentProcessingResultByCorrelationId');
+
+        try {
+            $this->client($documents)->processDocument($this->urlSource(), ['invoice_headers']);
+            self::fail('Expected GeminaProcessingException');
+        } catch (GeminaProcessingException $e) {
+            self::assertSame(409, $e->getHttpStatus());
+            self::assertSame($body, $e->getResponseBody());
+            self::assertSame($conflict, $e->getPrevious());
+        }
+
+        $invalid = new ApiException('[422] Client error', 422, [], '{"detail":[]}');
+        $documents = $this->mockDocuments();
+        $documents->method('createWebDocumentProcessingRequest')->willThrowException($invalid);
+        try {
+            $this->client($documents)->processDocument($this->urlSource(), ['invoice_headers']);
+            self::fail('Expected the ApiException');
+        } catch (ApiException $e) {
+            self::assertSame($invalid, $e);
+        }
+        self::assertSame([], $this->httpHistory);
+    }
+
+    /**
      * Regression: processDocument read its failed submit through the result
      * model alone, so the processing error lost the response (status, body)
      * and the native ApiException.
