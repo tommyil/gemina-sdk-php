@@ -20,7 +20,7 @@ use Gemina\Sdk\GeminaClient;
 $client = new GeminaClient(getenv('GEMINA_API_KEY'));
 ```
 
-Never ship the API key in browser or mobile code. For browser embedding, mint short-lived session tokens server-side (`POST /v1/sessions/token`) — see [Session tokens](#session-tokens-browser-embedding) below and the Document Intelligence guide at [console.gemina.co/docs](https://console.gemina.co/docs).
+Never ship the API key in browser or mobile code. For browser embedding, mint short-lived session tokens server-side (`POST /v1/sessions/token`) — see [Session tokens](#session-tokens-browser-embedding) below and the Document Intelligence guide at [www.gemina.co/docs](https://www.gemina.co/docs).
 
 ## Quickstart — process an invoice in one call
 
@@ -579,6 +579,6 @@ $client = new GeminaClient('YOUR_API_KEY', 'https://api.staging.gemina.co');
 ## Requirements & support
 
 - PHP 8.1 or newer (`curl`, `json`, `mbstring` extensions)
-- Docs: [console.gemina.co/docs](https://console.gemina.co/docs)
+- Docs: [www.gemina.co/docs](https://www.gemina.co/docs)
 - Issues: [github.com/tommyil/gemina-sdk/issues](https://github.com/tommyil/gemina-sdk/issues)
 - Email: support@gemina.co

@@ -16,7 +16,7 @@
     "support": {
         "issues": "https://github.com/tommyil/gemina-sdk/issues",
         "email": "support@gemina.co",
-        "docs": "https://console.gemina.co/docs"
+        "docs": "https://www.gemina.co/docs"
     },
     "require": {
         "php": "^8.1",
