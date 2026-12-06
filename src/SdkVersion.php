@@ -12,7 +12,7 @@ namespace Gemina\Sdk;
  */
 final class SdkVersion
 {
-    public const VERSION = '0.19.0';
+    public const VERSION = '0.20.0';
 
     private function __construct()
     {
