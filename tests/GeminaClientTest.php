@@ -15,6 +15,7 @@ use Gemina\Sdk\Model\DocumentProcessingMetaOutDTO;
 use Gemina\Sdk\Model\DocumentProcessingResultOutDTO;
 use Gemina\Sdk\Model\HTTPValidationError;
 use Gemina\Sdk\Model\WebDocumentUploadInDTO;
+use Gemina\Sdk\Model\WebhookEndpointCreateInDTO;
 use Gemina\Sdk\SdkVersion;
 use Gemina\Sdk\UrlSource;
 use GuzzleHttp\Client;
@@ -85,6 +86,47 @@ final class GeminaClientTest extends TestCase
         self::assertInstanceOf(WebhooksApi::class, $client->webhooks());
         self::assertSame($client->webhooks(), $client->webhooks());
         self::assertSame($client->getConfiguration(), $client->webhooks()->getConfig());
+    }
+
+    public function testAnEndpointCreateWithAFilterSendsTheThreeFieldsByTheirNames(): void
+    {
+        $keyId = '0d3c1e52-58f1-4c0c-a7de-0d0a3a1b2c3d';
+        $created = json_encode([
+            'id' => '5f2b7c1e-2b6b-4f0e-9a1c-3d4e5f6a7b8c', 'url' => 'https://example.com/gemina/webhook',
+            'enabled' => true, 'notBefore' => '2026-12-04T10:00:00Z', 'secret' => 'whsec_test',
+            'scope' => 'selected', 'apiKeyIds' => [$keyId], 'includeConnectedApps' => true, 'disabledReason' => null,
+        ]);
+        $history = [];
+        $handlerStack = HandlerStack::create(new MockHandler([
+            new Response(201, ['Content-Type' => 'application/json'], $created),
+        ]));
+        $handlerStack->push(Middleware::history($history));
+        $client = GeminaClient::withSessionToken('account-login-jwt', 'https://api.example.invalid', [
+            'httpClient' => new Client(['handler' => $handlerStack]),
+        ]);
+
+        $endpoint = $client->webhooks()->createWebhookEndpoint(new WebhookEndpointCreateInDTO([
+            'url' => 'https://example.com/gemina/webhook',
+            'scope' => WebhookEndpointCreateInDTO::SCOPE_SELECTED,
+            'api_key_ids' => [$keyId],
+            'include_connected_apps' => true,
+        ]));
+
+        self::assertCount(1, $history);
+        $request = $history[0]['request'];
+        self::assertSame('POST', $request->getMethod());
+        self::assertSame('/api/v1/webhooks/endpoints', $request->getUri()->getPath());
+        self::assertSame([
+            'apiKeyIds' => [$keyId],
+            'includeConnectedApps' => true,
+            'scope' => 'selected',
+            'url' => 'https://example.com/gemina/webhook',
+        ], json_decode((string) $request->getBody(), true));
+
+        self::assertSame('selected', $endpoint->getScope());
+        self::assertSame([$keyId], $endpoint->getApiKeyIds());
+        self::assertTrue($endpoint->getIncludeConnectedApps());
+        self::assertSame('whsec_test', $endpoint->getSecret());
     }
 
     /**
