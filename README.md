@@ -335,11 +335,18 @@ Verification is **one-shot** per extraction — a second submission is rejected 
 use Gemina\Sdk\Model\ExtractionValidationInDTO;
 
 $summary = $client->documents()->validateDocumentExtraction($extractionId, new ExtractionValidationInDTO([
-    'data' => $correctedValues,
+    'data' => [
+        // vendor name corrected, total confirmed, no due date on the document
+        'label:vendor_name|ptr:/vendor_name/value' => 'Corrected Vendor Name',
+        'label:total_amount|ptr:/total_amount/value' => 212.00,
+        'label:due_date|ptr:/due_date/value' => null,
+    ],
 ]));
 
 $summary->getData(); // per-field comparison against what was extracted
 ```
+
+Send every field you checked, corrected or confirmed. Fields you leave out are treated as not reviewed: they are not scored and keep their extracted values. Send `null` for a field that is blank on the document or should be removed. Use the keys from the extraction's `$view->getMeta()->getValidationFeedback()->getValidationSchema()` unchanged, e.g. `label:vendor_name|ptr:/vendor_name/value` (a key built from the camelCase result names, such as `ptr:/vendorName/value`, matches no field and is scored as missing). Tables (such as `taxes` or line items) are reviewed as a whole: to review one, send every cell of every row you keep; to add or delete rows, also send `row_sources` next to `data`. Accuracy is the share of the fields you sent that we got right.
 
 ## Receiving webhooks
 
