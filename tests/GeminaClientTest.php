@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Gemina\Sdk\Tests;
 
 use Gemina\Sdk\Api\DocumentApi;
+use Gemina\Sdk\Api\EnterpriseApi;
 use Gemina\Sdk\Api\WebhooksApi;
 use Gemina\Sdk\ApiException;
 use Gemina\Sdk\GeminaClient;
@@ -13,7 +14,10 @@ use Gemina\Sdk\GeminaProcessingException;
 use Gemina\Sdk\GeminaTimeoutException;
 use Gemina\Sdk\Model\DocumentProcessingMetaOutDTO;
 use Gemina\Sdk\Model\DocumentProcessingResultOutDTO;
+use Gemina\Sdk\Model\EnterpriseTransactionListOutDTO;
+use Gemina\Sdk\Model\ExtractionsViewOutDTO;
 use Gemina\Sdk\Model\HTTPValidationError;
+use Gemina\Sdk\Model\UsageSummaryOutDTO;
 use Gemina\Sdk\Model\WebDocumentUploadInDTO;
 use Gemina\Sdk\Model\WebhookEndpointCreateInDTO;
 use Gemina\Sdk\SdkVersion;
@@ -127,6 +131,178 @@ final class GeminaClientTest extends TestCase
         self::assertSame([$keyId], $endpoint->getApiKeyIds());
         self::assertTrue($endpoint->getIncludeConnectedApps());
         self::assertSame('whsec_test', $endpoint->getSecret());
+    }
+
+    /**
+     * The body staging answered GET /api/v1/enterprise/me/usage with on
+     * 2026-12-15, verbatim: the times carry microseconds and no offset.
+     */
+    private const USAGE_SUMMARY_BODY = '{"createdAt":null,"createdAtTimestamp":null,"contractId":"683f6c44-7dca-4b72-9c59-e6862df1fb85",'
+        . '"periodStart":"2026-12-01T00:00:00","periodEnd":"2027-01-01T00:00:00","totalUsageCents":10,'
+        . '"lineItems":[{"createdAt":null,"createdAtTimestamp":null,"operationType":"header","modelType":"velox",'
+        . '"featureType":"basic","units":6,"totalCostCents":9,"totalBeforeDiscountCents":9,"totalDiscountCents":0},'
+        . '{"createdAt":null,"createdAtTimestamp":null,"operationType":"index","modelType":"invictus",'
+        . '"featureType":"basic","units":1,"totalCostCents":1,"totalBeforeDiscountCents":1,"totalDiscountCents":0}],'
+        . '"dataRefreshedAt":"2026-12-15T21:19:52.214325"}';
+
+    /**
+     * A Guzzle client that records each request and answers 200 with the
+     * next JSON body.
+     *
+     * @param list<string> $bodies
+     * @param array<int, array<string, mixed>> $history
+     */
+    private static function guzzleAnswering(array $bodies, array &$history): Client
+    {
+        $handlerStack = HandlerStack::create(new MockHandler(array_map(
+            static fn (string $body): Response => new Response(200, ['Content-Type' => 'application/json'], $body),
+            $bodies,
+        )));
+        $handlerStack->push(Middleware::history($history));
+
+        return new Client(['handler' => $handlerStack]);
+    }
+
+    public function testTheUsageSummaryReadsTheRefreshTimeAndNullOrAMissingKeyAsNull(): void
+    {
+        $withNull = json_decode(self::USAGE_SUMMARY_BODY, true);
+        $withNull['dataRefreshedAt'] = null;
+        $withoutKey = json_decode(self::USAGE_SUMMARY_BODY, true);
+        unset($withoutKey['dataRefreshedAt']); // an API older than 1.18.0
+        $history = [];
+        $guzzle = self::guzzleAnswering(
+            [self::USAGE_SUMMARY_BODY, (string) json_encode($withNull), (string) json_encode($withoutKey)],
+            $history,
+        );
+        $client = GeminaClient::withSessionToken('account-login-jwt', 'https://api.example.invalid', ['httpClient' => $guzzle]);
+        // The facade has no enterprise accessor: the generated group, built on
+        // the client's transport and configuration as the facade builds its own.
+        $enterprise = new EnterpriseApi($guzzle, $client->getConfiguration());
+
+        // A zone that is not UTC, so the test shows which one the offset-less
+        // wire value is read in.
+        $zone = date_default_timezone_get();
+        date_default_timezone_set('Asia/Jerusalem');
+        try {
+            $usage = $enterprise->getMyUsage();
+        } finally {
+            date_default_timezone_set($zone);
+        }
+
+        self::assertCount(1, $history);
+        $request = $history[0]['request'];
+        self::assertSame('GET', $request->getMethod());
+        self::assertSame('/api/v1/enterprise/me/usage', $request->getUri()->getPath());
+        self::assertSame('Bearer account-login-jwt', $request->getHeaderLine('Authorization'));
+        self::assertInstanceOf(UsageSummaryOutDTO::class, $usage);
+        $refreshedAt = $usage->getDataRefreshedAt();
+        self::assertInstanceOf(\DateTime::class, $refreshedAt);
+        // Every microsecond is kept. The wire value has no offset, and
+        // `new \DateTime()` reads it in PHP's default time zone: as LOCAL
+        // time, not as the UTC time the API means. Here that is 21:19 in
+        // Jerusalem (UTC+2), two hours before the instant the API sent.
+        self::assertSame('2026-12-15T21:19:52.214325', $refreshedAt->format('Y-m-d\TH:i:s.u'));
+        self::assertSame('Asia/Jerusalem', $refreshedAt->getTimezone()->getName());
+        self::assertSame(7200, $refreshedAt->getOffset());
+        self::assertSame(
+            (new \DateTimeImmutable('2026-12-15T21:19:52Z'))->getTimestamp() - 7200,
+            $refreshedAt->getTimestamp(),
+        );
+        self::assertSame(10, $usage->getTotalUsageCents());
+        self::assertSame(
+            [['header', 6], ['index', 1]],
+            array_map(static fn ($item): array => [$item->getOperationType(), $item->getUnits()], $usage->getLineItems() ?? []),
+        );
+
+        $usageWithNull = $enterprise->getMyUsage();
+        $usageWithoutKey = $enterprise->getMyUsage();
+
+        self::assertCount(3, $history);
+        self::assertInstanceOf(UsageSummaryOutDTO::class, $usageWithNull);
+        self::assertInstanceOf(UsageSummaryOutDTO::class, $usageWithoutKey);
+        self::assertNull($usageWithNull->getDataRefreshedAt());
+        self::assertNull($usageWithoutKey->getDataRefreshedAt());
+        self::assertSame([10, 10], [$usageWithNull->getTotalUsageCents(), $usageWithoutKey->getTotalUsageCents()]);
+        self::assertCount(2, $usageWithNull->getLineItems() ?? []);
+        self::assertCount(2, $usageWithoutKey->getLineItems() ?? []);
+    }
+
+    public function testAnEnterpriseTransactionReadsTheExactAmountAsAString(): void
+    {
+        $listed = json_encode([
+            'createdAt' => null, 'createdAtTimestamp' => null,
+            'servedAt' => '2026-12-15T21:24:10.401122', 'servedAtTimestamp' => 1797369850.401122,
+            'count' => 2,
+            'transactions' => [
+                [
+                    'id' => '9b1f4c1e-6a0d-4d53-8a55-2f7a1c0e4b11', 'amountCents' => 2, 'amountCentsDecimal' => '1.35',
+                    'createdAt' => '2026-12-15T21:10:03.512345', 'createdAtTimestamp' => 1797369003.512345,
+                    'description' => 'header / velox / basic', 'discountCents' => 0, 'discountPercent' => null,
+                    'referenceId' => '3c8e2f7a-51d4-4b0a-9e6f-7d2b8a4c1e90',
+                    'referenceExternalId' => 'po-1042', 'referenceFilename' => 'invoice-1042.pdf',
+                ],
+                [
+                    'id' => 'c4d7a2b8-0f3e-4a61-b9d2-5e8f1a7c3d06', 'amountCents' => 5, 'amountCentsDecimal' => null,
+                    'createdAt' => '2026-12-14T09:02:41.118203', 'createdAtTimestamp' => 1797238961.118203,
+                    'description' => 'line_item / invictus / thinking', 'discountCents' => null, 'discountPercent' => null,
+                    'referenceId' => null, 'referenceExternalId' => null, 'referenceFilename' => null,
+                ],
+            ],
+        ]);
+        $history = [];
+        $guzzle = self::guzzleAnswering([(string) $listed], $history);
+        $client = GeminaClient::withSessionToken('account-login-jwt', 'https://api.example.invalid', ['httpClient' => $guzzle]);
+
+        $page = (new EnterpriseApi($guzzle, $client->getConfiguration()))->getMyTransactions();
+
+        self::assertCount(1, $history);
+        $request = $history[0]['request'];
+        self::assertSame('GET', $request->getMethod());
+        self::assertSame('/api/v1/enterprise/me/transactions', $request->getUri()->getPath());
+        self::assertInstanceOf(EnterpriseTransactionListOutDTO::class, $page);
+        self::assertSame(2, $page->getCount());
+        [$exact, $older] = $page->getTransactions();
+        // The exact charge stays the string the API sent, never a float.
+        self::assertSame('1.35', $exact->getAmountCentsDecimal());
+        self::assertSame(2, $exact->getAmountCents());
+        self::assertNull($older->getAmountCentsDecimal());
+        self::assertSame(5, $older->getAmountCents());
+    }
+
+    /** A minimal empty page of GET /api/v1/documents/extractions/user. */
+    private const EMPTY_EXTRACTIONS_BODY = '{"status":"success",'
+        . '"meta":{"count":0,"skip":0,"limit":100,"sortMethod":"desc","filters":{}},"data":{"extractions":[]}}';
+
+    public function testTheExtractionsListPutsTheTimeZoneOnTheWireUnderItsOwnName(): void
+    {
+        $history = [];
+        $client = GeminaClient::withSessionToken('account-login-jwt', 'https://api.example.invalid', [
+            'httpClient' => self::guzzleAnswering([self::EMPTY_EXTRACTIONS_BODY], $history),
+        ]);
+
+        // The days go as 'YYYY-MM-DD' strings here; the next test passes the
+        // \DateTime the generated PHPDoc names.
+        $listed = $client->documents()->findDocumentExtractionsByUser(
+            from_date: '2026-12-01',
+            to_date: '2026-12-15',
+            timezone: 'Asia/Jerusalem',
+            sort_field: 'created_at',
+        );
+
+        self::assertCount(1, $history);
+        $request = $history[0]['request'];
+        self::assertSame('GET', $request->getMethod());
+        self::assertSame('/api/v1/documents/extractions/user', $request->getUri()->getPath());
+        parse_str($request->getUri()->getQuery(), $query);
+        // timezone sits between to_date and sort_field in the signature: each
+        // value must land under its own name.
+        self::assertSame('Asia/Jerusalem', $query['timezone'] ?? null);
+        self::assertSame('2026-12-01', $query['from_date'] ?? null);
+        self::assertSame('2026-12-15', $query['to_date'] ?? null);
+        self::assertSame('created_at', $query['sort_field'] ?? null);
+        self::assertInstanceOf(ExtractionsViewOutDTO::class, $listed);
+        self::assertSame([], $listed->getData()?->getExtractions());
+        self::assertSame(0, $listed->getMeta()->getCount());
     }
 
     /**
