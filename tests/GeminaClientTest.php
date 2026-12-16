@@ -280,8 +280,8 @@ final class GeminaClientTest extends TestCase
             'httpClient' => self::guzzleAnswering([self::EMPTY_EXTRACTIONS_BODY], $history),
         ]);
 
-        // The days go as 'YYYY-MM-DD' strings here; the next test passes the
-        // \DateTime the generated PHPDoc names.
+        // The days go as 'YYYY-MM-DD' strings: the generated client cannot
+        // send a \DateTime here, though its PHPDoc names one.
         $listed = $client->documents()->findDocumentExtractionsByUser(
             from_date: '2026-12-01',
             to_date: '2026-12-15',
