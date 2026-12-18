@@ -37,6 +37,7 @@ use Psr\Http\Message\RequestInterface;
 
 final class GeminaClientTest extends TestCase
 {
+    use GuzzleAnswering;
     use MultipartParts;
 
     private const CORRELATION_ID = 'corr-123';
@@ -144,24 +145,6 @@ final class GeminaClientTest extends TestCase
         . '{"createdAt":null,"createdAtTimestamp":null,"operationType":"index","modelType":"invictus",'
         . '"featureType":"basic","units":1,"totalCostCents":1,"totalBeforeDiscountCents":1,"totalDiscountCents":0}],'
         . '"dataRefreshedAt":"2026-12-15T21:19:52.214325"}';
-
-    /**
-     * A Guzzle client that records each request and answers 200 with the
-     * next JSON body.
-     *
-     * @param list<string> $bodies
-     * @param array<int, array<string, mixed>> $history
-     */
-    private static function guzzleAnswering(array $bodies, array &$history): Client
-    {
-        $handlerStack = HandlerStack::create(new MockHandler(array_map(
-            static fn (string $body): Response => new Response(200, ['Content-Type' => 'application/json'], $body),
-            $bodies,
-        )));
-        $handlerStack->push(Middleware::history($history));
-
-        return new Client(['handler' => $handlerStack]);
-    }
 
     public function testTheUsageSummaryReadsTheRefreshTimeAndNullOrAMissingKeyAsNull(): void
     {

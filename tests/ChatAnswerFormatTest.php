@@ -9,11 +9,6 @@ use Gemina\Sdk\Model\ChatMessageOutDTO;
 use Gemina\Sdk\Model\ChatQueryInDTO;
 use Gemina\Sdk\Model\ChatQueryOutDTO;
 use Gemina\Sdk\Model\ChatTranscriptOutDTO;
-use GuzzleHttp\Client;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
-use GuzzleHttp\Middleware;
-use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
 
@@ -24,6 +19,8 @@ use Psr\Http\Message\RequestInterface;
  */
 final class ChatAnswerFormatTest extends TestCase
 {
+    use GuzzleAnswering;
+
     private const SESSION_ID = '5b0c7d1e-3f2a-4c69-9d18-7a6e4b2c1f03';
 
     private const MARKDOWN_TABLE = "| Vendor | Total |\n| --- | --- |\n| Northwind Paper | 1,240.00 |";
@@ -209,26 +206,18 @@ final class ChatAnswerFormatTest extends TestCase
     }
 
     /**
-     * An API-key client whose Guzzle handler records each request and answers
-     * 200 with the next JSON body.
+     * An API-key client on a Guzzle client that records each request and
+     * answers 200 with the next body, encoded as JSON.
      *
      * @param list<array<string, mixed>> $bodies
      * @param array<int, array<string, mixed>> $history
      */
     private static function clientAnswering(array $bodies, array &$history): GeminaClient
     {
-        $handlerStack = HandlerStack::create(new MockHandler(array_map(
-            static fn (array $body): Response => new Response(
-                200,
-                ['Content-Type' => 'application/json'],
-                (string) json_encode($body),
-            ),
-            $bodies,
-        )));
-        $handlerStack->push(Middleware::history($history));
+        $json = array_map(static fn (array $body): string => (string) json_encode($body), $bodies);
 
         return new GeminaClient('test-api-key', 'https://api.example.invalid', [
-            'httpClient' => new Client(['handler' => $handlerStack]),
+            'httpClient' => self::guzzleAnswering($json, $history),
         ]);
     }
 
