@@ -255,6 +255,23 @@ $chat->delete(); // end it server-side (or $chat->reset() to just forget it loca
 
 A conversation's live context expires after roughly 24h of inactivity; the next `send()` then throws the API's `404 CHAT_SESSION_NOT_FOUND` (an `ApiException`) — call `$chat->reset()` and resend to continue in a fresh one. The transcript itself is not lost: it stays available in chat history (below) until your data-retention window — or an explicit purge — removes it. One-shot `chatQuery()` with a `session_id` is still available if you'd rather hold the id yourself; every response returns `getSessionId()`.
 
+**Markdown answers (API 1.19.0).** An answer is plain text unless you ask for markdown (tables, lists, bold). Ask with `answer_format` when your client renders markdown:
+
+```php
+$reply = $client->chat()->chatQuery(new ChatQueryInDTO([
+    'message' => 'Total spend per vendor this year, as a table',
+    'answer_format' => ChatQueryInDTO::ANSWER_FORMAT_MARKDOWN,
+]));
+
+if ($reply->getAnswerFormat() === 'markdown') {
+    renderMarkdown($reply->getAnswer()); // your markdown renderer
+} else {
+    echo $reply->getAnswer(), PHP_EOL;
+}
+```
+
+Draw the answer as markdown only when the response's `getAnswerFormat()` says `markdown`. Check the response, not what you asked for: it can say `plain` when markdown was asked. A plain answer holds document data as it is, so a `*` or `_` in it is not formatting. The same holds for each message of a transcript (chat history, below): its `getAnswerFormat()` is `markdown` or `plain`, and it is null on user messages and on answers stored before API 1.19.0, which are plain. `$client->conversation()` does not set the format, so its answers are plain. For markdown in a multi-turn chat, call `chatQuery()` with `answer_format` and pass the `session_id` yourself.
+
 ## Chat history
 
 Past conversations are kept as sessions you can list, reread, and purge:
