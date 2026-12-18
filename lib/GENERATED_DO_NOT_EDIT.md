@@ -9,4 +9,4 @@ Fixes belong in:
 - the upstream API spec (gemina-api-v2), or
 - the hand-written helper layer outside this directory.
 
-Spec snapshot: gemina-1.18.0.json
+Spec snapshot: gemina-1.19.0.json
