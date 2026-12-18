@@ -272,6 +272,8 @@ if ($reply->getAnswerFormat() === 'markdown') {
 
 Draw the answer as markdown only when the response's `getAnswerFormat()` says `markdown`. Check the response, not what you asked for: it can say `plain` when markdown was asked. A plain answer holds document data as it is, so a `*` or `_` in it is not formatting. The same holds for each message of a transcript (chat history, below): its `getAnswerFormat()` is `markdown` or `plain`, and it is null on user messages and on answers stored before API 1.19.0, which are plain. `$client->conversation()` does not set the format, so its answers are plain. For markdown in a multi-turn chat, call `chatQuery()` with `answer_format` and pass the `session_id` yourself.
 
+Render it safely: an answer quotes your documents. Use a markdown renderer that does not turn raw HTML, images or links from an answer into page elements.
+
 ## Chat history
 
 Past conversations are kept as sessions you can list, reread, and purge:
