@@ -214,7 +214,7 @@ final class ChatAnswerFormatTest extends TestCase
      */
     private static function clientAnswering(array $bodies, array &$history): GeminaClient
     {
-        $json = array_map(static fn (array $body): string => (string) json_encode($body), $bodies);
+        $json = array_map(static fn (array $body): string => json_encode($body, JSON_THROW_ON_ERROR), $bodies);
 
         return new GeminaClient('test-api-key', 'https://api.example.invalid', [
             'httpClient' => self::guzzleAnswering($json, $history),
@@ -239,7 +239,7 @@ final class ChatAnswerFormatTest extends TestCase
      */
     private static function sentJson(RequestInterface $request): array
     {
-        $sent = json_decode((string) $request->getBody(), true);
+        $sent = json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR);
         self::assertIsArray($sent);
         ksort($sent);
 
